@@ -1,0 +1,346 @@
+import AppKit
+import OCDesign
+import OCStudio
+import SwiftUI
+
+/// Studio timeline: ruler, kept segments with trim handles, playhead,
+/// and transport. Scrub and segment drags coalesce through the edit
+/// stack; trims clamp to neighbor gaps (see `StudioTimeMap`).
+public struct StudioTimelineView: View {
+    @Bindable var model: StudioDocumentModel
+    @AccessibilityFocusState private var playheadFocused: Bool
+    /// Anchor for the option-drag range selection (cut range).
+    @State private var selectionAnchor: Double?
+
+    public init(model: StudioDocumentModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        VStack(spacing: OCDesignTokens.Geometry.paddingS) {
+            transportRow
+            timelineCanvas
+        }
+        .padding(OCDesignTokens.Geometry.paddingS)
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusM))
+    }
+
+    // MARK: - Transport
+
+    private var transportRow: some View {
+        HStack(spacing: OCDesignTokens.Geometry.paddingS) {
+            transportButton(
+                symbol: "backward.fill", label: StudioStrings.stepBack,
+                shortcut: "←",
+                action: { model.step(byFrames: -1) })
+            playPauseButton
+            transportButton(
+                symbol: "forward.fill", label: StudioStrings.stepForward,
+                shortcut: "→",
+                action: { model.step(byFrames: 1) })
+            StudioTimeReadout(current: model.playhead, total: model.timelineDuration)
+            Spacer()
+            Button(StudioStrings.timelineSplit) { model.splitAtPlayhead() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .keyboardShortcut("b", modifiers: .command)
+                .help("\(StudioStrings.timelineSplit) (⌘B)")
+            Button(StudioStrings.timelineCut) { model.cutSelection() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.selection == nil)
+            timelineZoomControls
+        }
+    }
+
+    private var playPauseButton: some View {
+        Button {
+            model.togglePlay()
+        } label: {
+            Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                .frame(width: OCDesignTokens.Geometry.hitTarget, height: OCDesignTokens.Geometry.hitTarget)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(model.isPlaying ? StudioStrings.pause : StudioStrings.play)
+        .keyboardShortcut(.space, modifiers: [])
+        .help("\(model.isPlaying ? StudioStrings.pause : StudioStrings.play) (\(StudioStrings.shortcutSpace))")
+        .accessibilityFocused($playheadFocused)
+    }
+
+    private func transportButton(symbol: String, label: String, shortcut: String, action: @escaping () -> Void)
+        -> some View
+    {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .frame(width: OCDesignTokens.Geometry.hitTarget, height: OCDesignTokens.Geometry.hitTarget)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help("\(label) (\(shortcut))")
+    }
+
+    // MARK: - Canvas
+
+    private var timelineCanvas: some View {
+        GeometryReader { proxy in
+            let width = max(proxy.size.width, 1)
+            // Long recordings are wider than the window: the canvas
+            // scrolls horizontally and follows the playhead during
+            // playback instead of clipping later trim handles out of
+            // reach.
+            let contentWidth = max(width, model.timelineDuration * model.pointsPerSecond)
+            ScrollViewReader { scroll in
+                ScrollView(.horizontal, showsIndicators: true) {
+                    ZStack(alignment: .topLeading) {
+                        TimelineRuler(
+                            duration: model.timelineDuration, pointsPerSecond: model.pointsPerSecond,
+                            width: contentWidth)
+                        segmentsLayer(width: contentWidth)
+                        selectionOverlay(width: contentWidth, height: proxy.size.height)
+                        playheadLine(width: contentWidth, height: proxy.size.height)
+                        // The target occupies real layout space: a visual
+                        // offset alone does not place a scroll anchor.
+                        HStack(spacing: 0) {
+                            Color.clear.frame(width: model.playhead * model.pointsPerSecond)
+                            Color.clear.frame(width: 1).id("timeline-playhead")
+                            Spacer(minLength: 0)
+                        }
+                        .frame(width: contentWidth, height: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                    .frame(width: contentWidth)
+                    .contentShape(Rectangle())
+                    .gesture(timelineDrag(width: contentWidth))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(StudioStrings.a11yPlayhead)
+                }
+                .onChange(of: model.isPlaying) { _, playing in
+                    if playing {
+                        scroll.scrollTo("timeline-playhead", anchor: .center)
+                    }
+                }
+                .onChange(of: model.playhead) { _, _ in
+                    guard model.isPlaying else {
+                        return
+                    }
+                    scroll.scrollTo("timeline-playhead", anchor: .center)
+                }
+            }
+        }
+        .frame(height: 96)
+    }
+
+    /// Option-drag on the timeline selects a cut range; a plain drag
+    /// scrubs (plan §3.5: option is the alternate action).
+    private func timelineDrag(width: Double) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let time = min(
+                    max(value.location.x / model.pointsPerSecond, 0), model.timelineDuration)
+                if NSEvent.modifierFlags.contains(.option) {
+                    let anchor = selectionAnchor ?? time
+                    selectionAnchor = anchor
+                    model.selectTimelineRange(min(anchor, time)..<max(anchor, time))
+                } else {
+                    selectionAnchor = nil
+                    model.selection = nil
+                    model.seek(to: time)
+                }
+            }
+            .onEnded { _ in
+                selectionAnchor = nil
+            }
+    }
+
+    private func selectionOverlay(width: Double, height: Double) -> some View {
+        Group {
+            if let selection = model.selection {
+                let selectionX = selection.lowerBound * model.pointsPerSecond
+                let selectionW = max(
+                    (selection.upperBound - selection.lowerBound) * model.pointsPerSecond, 2)
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(OCDesignTokens.Color.accentPrimary.opacity(0.15))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 2)
+                            .strokeBorder(OCDesignTokens.Color.accentPrimary, lineWidth: 1)
+                    )
+                    .frame(width: selectionW, height: height - 24)
+                    .offset(x: selectionX, y: 22)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func segmentsLayer(width: Double) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(model.segments, id: \.id) { segment in
+                segmentBlock(segment, width: width)
+            }
+        }
+        .padding(.top, 20)
+    }
+
+    private func segmentBlock(_ segment: StudioSegment, width: Double) -> some View {
+        let start = timelineOffset(of: segment, width: width)
+        let blockWidth = max(segment.duration * model.pointsPerSecond, 8)
+        return HStack(spacing: 0) {
+            trimHandle(segment: segment, edge: .start, width: width)
+            RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusS)
+                .fill(OCDesignTokens.Color.accentMuted)
+                .overlay {
+                    RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusS)
+                        .stroke(OCDesignTokens.Color.accentPrimary, lineWidth: 1)
+                }
+                .frame(width: max(blockWidth - 16, 1), height: 56)
+                .accessibilityLabel(StudioStrings.a11ySegment)
+            trimHandle(segment: segment, edge: .end, width: width)
+        }
+        .offset(x: start)
+    }
+
+    private func trimHandle(segment: StudioSegment, edge: StudioTimeMap.TrimEdge, width: Double) -> some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(OCDesignTokens.Color.accentPrimary)
+            .frame(width: 8, height: 56)
+            // Hit target meets the ≥24pt absolute minimum (§3.3) while
+            // the visual handle stays 8pt wide.
+            .contentShape(Rectangle().size(width: 24, height: 56))
+            .gesture(
+                DragGesture()
+                    .onChanged { value in
+                        let delta = value.translation.width / model.pointsPerSecond
+                        switch edge {
+                        case .start:
+                            model.trimSegment(
+                                id: segment.id, edge: .start, to: segment.sourceStart + delta,
+                                coalesceKey: "trim-\(segment.id.uuidString)-start")
+                        case .end:
+                            model.trimSegment(
+                                id: segment.id, edge: .end, to: segment.sourceEnd + delta,
+                                coalesceKey: "trim-\(segment.id.uuidString)-end")
+                        }
+                    }
+            )
+            // Keyboard/VoiceOver trim: Tab to a handle, then arrows
+            // nudge one frame (handled here, so the window's
+            // playhead-step keys stay silent while focused).
+            .accessibilityElement()
+            .accessibilityLabel(edge == .start ? StudioStrings.a11yTrimStart : StudioStrings.a11yTrimEnd)
+            .accessibilityValue(
+                StudioTimeReadout.formatTime(
+                    edge == .start ? segment.sourceStart : segment.sourceEnd)
+            )
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment:
+                    model.nudgeTrim(id: segment.id, edge: edge, byFrames: 1)
+                case .decrement:
+                    model.nudgeTrim(id: segment.id, edge: edge, byFrames: -1)
+                @unknown default:
+                    break
+                }
+            }
+            .focusable()
+            .onKeyPress(.leftArrow) {
+                model.nudgeTrim(id: segment.id, edge: edge, byFrames: -1)
+                return .handled
+            }
+            .onKeyPress(.rightArrow) {
+                model.nudgeTrim(id: segment.id, edge: edge, byFrames: 1)
+                return .handled
+            }
+    }
+
+    private func timelineOffset(of segment: StudioSegment, width: Double) -> Double {
+        let segments = model.segments
+        var offset = 0.0
+        for item in segments {
+            if item.id == segment.id {
+                return offset * model.pointsPerSecond
+            }
+            offset += item.duration
+        }
+        return 0
+    }
+
+    private func playheadLine(width: Double, height: Double) -> some View {
+        let positionX = model.playhead * model.pointsPerSecond
+        return Rectangle()
+            .fill(OCDesignTokens.Color.accentPrimary)
+            .frame(width: 2, height: height)
+            .offset(x: positionX)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Time ruler with second ticks and monospaced labels.
+struct TimelineRuler: View {
+    var duration: Double
+    var pointsPerSecond: Double
+    var width: Double
+
+    var body: some View {
+        Canvas { context, size in
+            let step = tickStep()
+            var second = 0.0
+            while second <= duration + 0.001 {
+                let tickX = second * pointsPerSecond
+                if tickX <= size.width {
+                    let line = Path { path in
+                        path.move(to: CGPoint(x: tickX, y: 8))
+                        path.addLine(to: CGPoint(x: tickX, y: 18))
+                    }
+                    context.stroke(line, with: .color(.secondary), lineWidth: 1)
+                    context.draw(
+                        Text(label(for: second)).font(OCDesignTokens.Font.readout).foregroundStyle(.secondary),
+                        at: CGPoint(x: tickX + 3, y: 9), anchor: .leading)
+                }
+                second += step
+            }
+        }
+        .frame(height: 20)
+        .accessibilityHidden(true)
+    }
+
+    private func tickStep() -> Double {
+        let target = 80.0 / pointsPerSecond
+        let steps = [0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 300.0]
+        return steps.first { $0 >= target } ?? 300
+    }
+
+    private func label(for second: Double) -> String {
+        let minutes = Int(second / 60)
+        let seconds = Int(second.truncatingRemainder(dividingBy: 60))
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+}
+
+extension StudioTimelineView {
+    private var timelineZoomControls: some View {
+        HStack(spacing: 0) {
+            Button {
+                model.pointsPerSecond = min(model.pointsPerSecond * 1.25, 400)
+            } label: {
+                Image(systemName: "plus.magnifyingglass")
+                    .frame(
+                        width: OCDesignTokens.Geometry.hitTargetMinimum,
+                        height: OCDesignTokens.Geometry.hitTargetMinimum)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(StudioStrings.timelineZoomIn)
+            Button {
+                model.pointsPerSecond = max(model.pointsPerSecond / 1.25, 5)
+            } label: {
+                Image(systemName: "minus.magnifyingglass")
+                    .frame(
+                        width: OCDesignTokens.Geometry.hitTargetMinimum,
+                        height: OCDesignTokens.Geometry.hitTargetMinimum)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(StudioStrings.timelineZoomOut)
+        }
+    }
+}

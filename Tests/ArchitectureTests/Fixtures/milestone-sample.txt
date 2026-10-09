@@ -1,0 +1,4 @@
+import Foundation
+
+// Deliberate milestone reference: this line must be flagged.
+let milestone = "P2"

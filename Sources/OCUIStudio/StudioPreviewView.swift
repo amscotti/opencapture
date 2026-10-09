@@ -1,0 +1,106 @@
+import AppKit
+import CoreGraphics
+import OCDesign
+import SwiftUI
+
+/// Studio preview canvas: the current proxy frame on the canvas
+/// token background with safe-area guides. Dark-first with full
+/// light support through the canvas tokens.
+public struct StudioPreviewView: View {
+    var image: CGImage?
+    var isStale: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(image: CGImage?, isStale: Bool) {
+        self.image = image
+        self.isStale = isStale
+    }
+
+    public var body: some View {
+        ZStack {
+            canvasBackground
+            if let image {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .scaledToFit()
+                    .opacity(isStale ? 0.6 : 1)
+                    .accessibilityLabel(accessibilityPreviewLabel)
+                    .overlay {
+                        GeometryReader { proxy in
+                            SafeAreaGuides(size: proxy.size)
+                        }
+                    }
+            } else {
+                ProgressView()
+                    .accessibilityLabel(accessibilityLoadingLabel)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusM))
+    }
+
+    private var canvasBackground: some View {
+        (colorScheme == .dark ? OCDesignTokens.Color.canvasDark : OCDesignTokens.Color.canvasLight)
+    }
+
+    private var accessibilityPreviewLabel: String {
+        StudioStrings.a11yPreview
+    }
+
+    private var accessibilityLoadingLabel: String {
+        StudioStrings.a11yLoading
+    }
+}
+
+/// Center safe-area guides (thirds) over the preview canvas.
+struct SafeAreaGuides: View {
+    var size: CGSize
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Path { path in
+            for fraction in [1.0 / 3.0, 2.0 / 3.0] {
+                path.move(to: CGPoint(x: size.width * fraction, y: 0))
+                path.addLine(to: CGPoint(x: size.width * fraction, y: size.height))
+                path.move(to: CGPoint(x: 0, y: size.height * fraction))
+                path.addLine(to: CGPoint(x: size.width, y: size.height * fraction))
+            }
+        }
+        // White-on-near-white is invisible in light mode; the guide
+        // color adapts so the guides read in both appearances.
+        .stroke(
+            colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.18),
+            lineWidth: 1
+        )
+        .accessibilityHidden(true)
+    }
+}
+
+/// Monospaced current/total time readout (`00:06 / 00:12` style).
+public struct StudioTimeReadout: View {
+    var current: Double
+    var total: Double
+
+    public init(current: Double, total: Double) {
+        self.current = current
+        self.total = total
+    }
+
+    public var body: some View {
+        Text("\(Self.formatTime(current)) / \(Self.formatTime(total))")
+            .font(OCDesignTokens.Font.readout)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(
+                String(
+                    format: StudioStrings.a11yPlaybackPosition,
+                    Self.formatTime(current), Self.formatTime(total)))
+    }
+
+    /// `mm:ss` readout shared by the transport label and the
+    /// trim-handle accessibility values.
+    static func formatTime(_ time: Double) -> String {
+        let clamped = max(time, 0)
+        let minutes = Int(clamped / 60)
+        let seconds = Int(clamped.truncatingRemainder(dividingBy: 60))
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+}

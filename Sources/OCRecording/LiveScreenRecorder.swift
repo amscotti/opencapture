@@ -1,0 +1,242 @@
+import CoreMedia
+import Foundation
+import OCCore
+import ScreenCaptureKit
+
+/// Screen-stream request: target plus framing. `sourceRectPoints`
+/// carries the area sub-rect in display-local Quartz points (the
+/// header-documented units); nil streams the whole target.
+public struct ScreenStreamRequest: Sendable, Equatable {
+    public var displayID: UInt32?
+    public var windowID: UInt32?
+    public var sourceRectPoints: CGRect?
+    public var pixelWidth: Int
+    public var pixelHeight: Int
+    public var frameRate: RecordingFrameRate
+    public var capturesAudio: Bool
+    public var excludingWindowIDs: [UInt32]
+
+    public init(
+        displayID: UInt32? = nil,
+        windowID: UInt32? = nil,
+        sourceRectPoints: CGRect? = nil,
+        pixelWidth: Int,
+        pixelHeight: Int,
+        frameRate: RecordingFrameRate,
+        capturesAudio: Bool,
+        excludingWindowIDs: [UInt32] = []
+    ) {
+        self.displayID = displayID
+        self.windowID = windowID
+        self.sourceRectPoints = sourceRectPoints
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.frameRate = frameRate
+        self.capturesAudio = capturesAudio
+        self.excludingWindowIDs = excludingWindowIDs
+    }
+}
+
+/// Live screen + system-audio source over ScreenCaptureKit (REC-01,
+/// REC-05): cursor-free pixels (`showsCursor = false`, native click
+/// effects off) with system audio on a separate stream output. Idle
+/// (unchanged-content) frames are flagged, never dropped, so duration
+/// survives static content and idle is never misreported as loss.
+public final class LiveScreenRecorder: NSObject, ScreenSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stream: SCStream?
+    private var framesContinuation: AsyncStream<VideoFrame>.Continuation?
+    private var audioContinuation: AsyncStream<AudioFrame>.Continuation?
+    private let request: ScreenStreamRequest
+    /// Optional unexpected-stop reporter; the service injects this so a
+    /// truncated recording can surface the platform reason.
+    public var onUnexpectedStop: (@Sendable (String) -> Void)?
+
+    public let frames: AsyncStream<VideoFrame>
+    /// System-audio buffers (48 kHz stereo per the configuration).
+    /// Empty when the request disables audio capture.
+    public let systemAudio: AsyncStream<AudioFrame>
+
+    public init(request: ScreenStreamRequest) {
+        self.request = request
+        var framesBox: AsyncStream<VideoFrame>.Continuation?
+        frames = AsyncStream(bufferingPolicy: MediaStreamPolicy.screenFrames) { framesBox = $0 }
+        framesContinuation = framesBox
+        var audioBox: AsyncStream<AudioFrame>.Continuation?
+        systemAudio = AsyncStream(bufferingPolicy: MediaStreamPolicy.audioFrames) { audioBox = $0 }
+        audioContinuation = audioBox
+        super.init()
+    }
+
+    public func start() async throws {
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        } catch {
+            throw RecordingErrorMapper.map(error, stage: "screen-content")
+        }
+        let filter = try resolveFilter(content: content)
+        let configuration = makeConfiguration()
+        let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+        let queue = DispatchQueue(label: "com.opencapture.screen", qos: .userInitiated)
+        do {
+            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+            if request.capturesAudio {
+                try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+            }
+        } catch {
+            throw RecordingErrorMapper.map(error, stage: "screen-output")
+        }
+        lock.withLock { self.stream = stream }
+        do {
+            try await stream.startCapture()
+        } catch {
+            lock.withLock { self.stream = nil }
+            throw RecordingErrorMapper.map(error, stage: "screen-start")
+        }
+    }
+
+    /// Resolves the capture filter: independent window, or display
+    /// with the HUD (and any other excluded windows) removed.
+    private func resolveFilter(content: SCShareableContent) throws -> SCContentFilter {
+        if let windowID = request.windowID {
+            guard let window = content.windows.first(where: { $0.windowID == windowID }) else {
+                throw OCError(code: .recordingTargetGone, details: ["window": String(windowID)])
+            }
+            // Independent-window filters carry no exclusion list: the
+            // HUD never overlaps a recorded window's content, and
+            // area/display targets filter explicitly.
+            return SCContentFilter(desktopIndependentWindow: window)
+        }
+        if let displayID = request.displayID {
+            guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
+                throw OCError(code: .recordingTargetGone, details: ["display": String(displayID)])
+            }
+            let excluded = content.windows.filter { request.excludingWindowIDs.contains($0.windowID) }
+            return SCContentFilter(display: display, excludingWindows: excluded)
+        }
+        throw OCError(code: .recordingFailed, details: ["stage": "screen-no-target"])
+    }
+
+    /// Cursor-free pixels with system audio on a separate output.
+    private func makeConfiguration() -> SCStreamConfiguration {
+        let configuration = SCStreamConfiguration()
+        configuration.width = request.pixelWidth
+        configuration.height = request.pixelHeight
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(request.frameRate.rawValue))
+        configuration.pixelFormat = kCVPixelFormatType_32BGRA
+        configuration.showsCursor = false
+        if #available(macOS 15, *) {
+            configuration.showMouseClicks = false
+        }
+        if request.windowID != nil {
+            configuration.scalesToFit = true
+        }
+        if let sourceRect = request.sourceRectPoints {
+            configuration.sourceRect = sourceRect
+        }
+        configuration.queueDepth = 8
+        if request.capturesAudio {
+            configuration.capturesAudio = true
+            configuration.sampleRate = 48_000
+            configuration.channelCount = 2
+        }
+        return configuration
+    }
+
+    public func stop() async {
+        let stream: SCStream? = lock.withLock {
+            let stream = self.stream
+            self.stream = nil
+            return stream
+        }
+        if let stream {
+            try? await stream.stopCapture()
+        }
+        lock.withLock {
+            framesContinuation?.finish()
+            audioContinuation?.finish()
+            framesContinuation = nil
+            audioContinuation = nil
+        }
+    }
+}
+
+extension LiveScreenRecorder: SCStreamOutput {
+    public func stream(
+        _ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType
+    ) {
+        _ = stream
+        switch type {
+        case .screen:
+            guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+                return
+            }
+            let idle = Self.isIdle(sampleBuffer)
+            let hostTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+            let arrival = RecordingClock.now()
+            _ = lock.withLock {
+                framesContinuation?.yield(
+                    VideoFrame(
+                        pixelBuffer: pixels,
+                        hostTime: hostTime.isFinite && hostTime > 0 ? hostTime : arrival,
+                        isIdle: idle))
+            }
+        case .audio:
+            let hostTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+            let arrival = RecordingClock.now()
+            _ = lock.withLock {
+                audioContinuation?.yield(
+                    AudioFrame(
+                        sampleBuffer: sampleBuffer,
+                        hostTime: hostTime.isFinite && hostTime > 0 ? hostTime : arrival,
+                        sampleRate: 48_000, channels: 2))
+            }
+        case .microphone:
+            // The microphone output is never added (the AVFoundation
+            // path owns the mic on every OS); ignore defensively.
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    private static func isIdle(_ sampleBuffer: CMSampleBuffer) -> Bool {
+        var mode = kCMAttachmentMode_ShouldNotPropagate
+        guard
+            let value = CMGetAttachment(
+                sampleBuffer, key: SCStreamFrameInfo.status as CFString,
+                attachmentModeOut: &mode) as? NSNumber,
+            let status = SCFrameStatus(rawValue: value.intValue)
+        else {
+            return false
+        }
+        return status == .idle
+    }
+}
+
+extension LiveScreenRecorder: SCStreamDelegate {
+    public func stream(_ stream: SCStream, didStopWithError error: Error) {
+        _ = stream
+        // The stream ended unexpectedly (target closed, display
+        // slept). Finish the continuations so the service finalizes
+        // what it has, and surface the reason so a truncated recording
+        // is never indistinguishable from a clean stop (§5.5).
+        let reason = String(describing: error)
+        OCLogForRecording.streamStopped(reason)
+        lock.withLock {
+            framesContinuation?.finish()
+            audioContinuation?.finish()
+        }
+        onUnexpectedStop?(reason)
+    }
+}
+
+private enum OCLogForRecording {
+    static func streamStopped(_ error: String) {
+        // Narrow logging seam: the service reports user-facing state;
+        // this line exists so unexpected stops are never silent in
+        // diagnostics. No payload data is logged.
+        fputs("opencapture: screen stream stopped: \(error)\n", stderr)
+    }
+}

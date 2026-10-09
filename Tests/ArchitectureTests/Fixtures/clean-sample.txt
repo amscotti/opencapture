@@ -1,0 +1,7 @@
+import CoreGraphics
+import Foundation
+
+/// Clean sample: Display-P3 is a color name, not a milestone reference.
+func profileName() -> String {
+    "Display-P3"
+}

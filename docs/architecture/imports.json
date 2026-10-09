@@ -1,0 +1,337 @@
+{
+ "schemaVersion": 1,
+ "targets": {
+  "App": {
+   "frameworks": [
+    "AppKit",
+    "CoreGraphics",
+    "Foundation",
+    "ImageIO",
+    "SwiftUI",
+    "UniformTypeIdentifiers"
+   ],
+   "layer": 3,
+   "project": [
+    "OCAnnotation",
+    "OCBackground",
+    "OCCapture",
+    "OCCore",
+    "OCDesign",
+    "OCExport",
+    "OCHistory",
+    "OCHotkeys",
+    "OCPlatform",
+    "OCRecording",
+    "OCScroll",
+    "OCSettings",
+    "OCText",
+    "OCUIEditor",
+    "OCUIHistory",
+    "OCUIOverlay",
+    "OCUIRecording",
+    "OCUISettings",
+    "OCStudio",
+    "OCUIStudio"
+   ],
+   "sourceDir": "App"
+  },
+  "OCAnnotation": {
+   "frameworks": [
+    "CoreGraphics",
+    "CoreImage",
+    "CoreText",
+    "Foundation",
+    "ImageIO"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore",
+    "OCBackground",
+    "OCText"
+   ],
+   "sourceDir": "Sources/OCAnnotation"
+  },
+  "OCBackground": {
+   "frameworks": [
+    "CoreGraphics",
+    "Foundation"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore"
+   ],
+   "sourceDir": "Sources/OCBackground"
+  },
+  "OCCapture": {
+   "frameworks": [
+    "CoreGraphics",
+    "CoreImage",
+    "Foundation",
+    "ScreenCaptureKit"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore"
+   ],
+   "sourceDir": "Sources/OCCapture"
+  },
+  "OCCore": {
+   "frameworks": [
+    "CoreGraphics",
+    "Foundation",
+    "OSLog"
+   ],
+   "layer": 0,
+   "project": [],
+   "sourceDir": "Sources/OCCore"
+  },
+  "OCDesign": {
+   "frameworks": [
+    "AppKit",
+    "Foundation",
+    "Observation",
+    "SwiftUI"
+   ],
+   "layer": 2,
+   "project": [
+    "OCCore"
+   ],
+   "sourceDir": "Sources/OCDesign"
+  },
+  "OCExport": {
+   "frameworks": [
+    "AVFoundation",
+    "CoreGraphics",
+    "CoreMedia",
+    "CoreVideo",
+    "Foundation",
+    "ImageIO",
+    "UniformTypeIdentifiers"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore",
+    "OCSettings"
+   ],
+   "sourceDir": "Sources/OCExport"
+  },
+  "OCHistory": {
+   "frameworks": [
+    "CoreGraphics",
+    "Foundation",
+    "ImageIO"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore"
+   ],
+   "sourceDir": "Sources/OCHistory"
+  },
+  "OCHotkeys": {
+   "frameworks": [
+    "AppKit",
+    "Carbon",
+    "Foundation"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore"
+   ],
+   "sourceDir": "Sources/OCHotkeys"
+  },
+  "OCPlatform": {
+   "frameworks": [
+    "AppKit",
+    "ApplicationServices",
+    "AVFoundation",
+    "CoreGraphics",
+    "Foundation",
+     "ServiceManagement",
+     "UniformTypeIdentifiers"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore"
+   ],
+   "sourceDir": "Sources/OCPlatform"
+  },
+  "OCRecording": {
+   "frameworks": [
+    "AVFoundation",
+    "CoreGraphics",
+    "CoreMedia",
+    "CoreText",
+    "CoreVideo",
+    "Foundation",
+    "ScreenCaptureKit"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore",
+    "OCExport"
+   ],
+   "sourceDir": "Sources/OCRecording"
+  },
+  "OCScroll": {
+   "frameworks": [
+    "CoreGraphics",
+    "Foundation"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore"
+   ],
+   "sourceDir": "Sources/OCScroll"
+  },
+  "OCSettings": {
+   "frameworks": [
+    "Foundation"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore"
+   ],
+   "sourceDir": "Sources/OCSettings"
+  },
+  "OCStudio": {
+   "frameworks": [
+    "AVFoundation",
+    "CoreGraphics",
+    "CoreMedia",
+    "CoreVideo",
+    "Foundation",
+    "VideoToolbox"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore",
+    "OCBackground",
+    "OCExport",
+    "OCRecording"
+   ],
+   "sourceDir": "Sources/OCStudio"
+  },
+  "OCText": {
+   "frameworks": [
+    "CoreGraphics",
+    "Foundation",
+    "Vision"
+   ],
+   "layer": 1,
+   "project": [
+    "OCCore"
+   ],
+   "sourceDir": "Sources/OCText"
+  },
+  "OCUIEditor": {
+   "frameworks": [
+    "AppKit",
+    "CoreGraphics",
+    "Foundation",
+    "Observation",
+    "SwiftUI",
+    "UniformTypeIdentifiers"
+   ],
+   "layer": 2,
+   "project": [
+    "OCCore",
+    "OCDesign",
+    "OCPlatform",
+    "OCAnnotation",
+    "OCBackground",
+    "OCExport",
+    "OCSettings",
+    "OCText"
+   ],
+   "sourceDir": "Sources/OCUIEditor"
+  },
+  "OCUIHistory": {
+   "frameworks": [
+    "AppKit",
+    "Foundation",
+    "Observation",
+    "SwiftUI"
+   ],
+   "layer": 2,
+   "project": [
+    "OCCore",
+    "OCDesign",
+    "OCHistory"
+   ],
+   "sourceDir": "Sources/OCUIHistory"
+  },
+  "OCUIOverlay": {
+   "frameworks": [
+    "AppKit",
+    "CoreGraphics",
+    "Foundation",
+    "Observation",
+    "SwiftUI",
+    "UniformTypeIdentifiers"
+   ],
+   "layer": 2,
+   "project": [
+    "OCCore",
+    "OCDesign",
+    "OCCapture",
+    "OCExport",
+    "OCPlatform",
+    "OCSettings"
+   ],
+   "sourceDir": "Sources/OCUIOverlay"
+  },
+  "OCUISettings": {
+   "frameworks": [
+    "AppKit",
+    "Foundation",
+    "Observation",
+    "SwiftUI",
+    "UniformTypeIdentifiers"
+   ],
+   "layer": 2,
+   "project": [
+    "OCCore",
+    "OCDesign",
+    "OCHotkeys",
+    "OCPlatform",
+    "OCSettings"
+   ],
+   "sourceDir": "Sources/OCUISettings"
+  },
+  "OCUIRecording": {
+   "layer": 2,
+   "sourceDir": "Sources/OCUIRecording",
+   "project": [
+    "OCCore",
+    "OCDesign",
+    "OCRecording",
+    "OCSettings"
+   ],
+   "frameworks": [
+    "CoreGraphics",
+    "Foundation",
+    "Observation",
+    "SwiftUI"
+   ]
+  },
+  "OCUIStudio": {
+   "frameworks": [
+    "AppKit",
+    "AVFoundation",
+    "CoreGraphics",
+     "Foundation",
+     "Observation",
+     "SwiftUI"
+   ],
+   "layer": 2,
+   "project": [
+    "OCCore",
+    "OCDesign",
+    "OCBackground",
+    "OCRecording",
+    "OCStudio"
+   ],
+   "sourceDir": "Sources/OCUIStudio"
+  }
+ }
+}

@@ -1,0 +1,274 @@
+import OCAnnotation
+import OCDesign
+import OCSettings
+import SwiftUI
+
+/// Right inspector: style controls follow the active tool and the
+/// selection. Honest labels distinguish visual obscure effects from
+/// opaque-fill redaction.
+public struct EditorInspectorView: View {
+    @Bindable var model: EditorModel
+    @State private var presetName = ""
+    @State private var showingPresetSheet = false
+    @State private var appliedPresetID: String?
+
+    public init(model: EditorModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        Form {
+            Section(EditorStrings.inspectorColor) {
+                HStack {
+                    ColorPicker(
+                        EditorStrings.inspectorColor,
+                        selection: strokeBinding,
+                        supportsOpacity: false)
+                    Button {
+                        model.addCurrentColorToPalette()
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(EditorStrings.paletteAddCurrent)
+                }
+                paletteGrid
+            }
+            toolSection
+            arrangeSection
+            Section {
+                Button(EditorStrings.inspectorSavePreset) {
+                    showingPresetSheet = true
+                }
+                if !model.stylePresetRows.isEmpty {
+                    Picker(EditorStrings.inspectorApplyPreset, selection: applyPresetBinding) {
+                        Text(EditorStrings.inspectorApplyPreset).tag(nil as String?)
+                        ForEach(model.stylePresetRows) { row in
+                            Text(row.name).tag(row.id as String?)
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: OCDesignTokens.Editor.sidebarWidth)
+        .sheet(isPresented: $showingPresetSheet) {
+            presetSheet
+        }
+    }
+
+    private var styles: EditorInspectorBindings { EditorInspectorBindings(model: model) }
+    private var strokeBinding: Binding<Color> { styles.color }
+
+    private var paletteGrid: some View {
+        LazyVGrid(
+            columns: Array(
+                repeating: GridItem(.flexible(), spacing: OCDesignTokens.Geometry.paddingS),
+                count: OCDesignTokens.Editor.paletteColumns),
+            spacing: OCDesignTokens.Geometry.paddingS
+        ) {
+            ForEach(model.palette.indices, id: \.self) { index in
+                let stored = model.palette[index]
+                Button {
+                    model.restyleSelection(
+                        color: AnnotationColor(
+                            red: stored.red, green: stored.green,
+                            blue: stored.blue, alpha: stored.alpha))
+                } label: {
+                    RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusS)
+                        .fill(
+                            Color(
+                                red: stored.red, green: stored.green,
+                                blue: stored.blue, opacity: stored.alpha)
+                        )
+                        .frame(
+                            width: OCDesignTokens.Geometry.hitTarget,
+                            height: OCDesignTokens.Geometry.hitTarget)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    String(format: EditorStrings.inspectorSwatch, String(index + 1))
+                )
+                .help(String(format: EditorStrings.inspectorSwatch, String(index + 1)))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var toolSection: some View {
+        switch model.inspectedTool {
+        case .arrow:
+            Section(EditorStrings.inspectorStyle) {
+                Picker(EditorStrings.inspectorStyle, selection: styles.arrowStyle) {
+                    ForEach(ArrowStyleID.allCases, id: \.self) { style in
+                        Text(ArrowStyleTitles.title(for: style)).tag(style)
+                    }
+                }
+                Picker(EditorStrings.arrowDirection, selection: styles.arrowHead) {
+                    ForEach(ArrowHead.allCases, id: \.self) { head in
+                        Text(EditorInspectorBindings.title(for: head)).tag(head)
+                    }
+                }
+                Slider(
+                    value: styles.strokeWidth, in: 1...24, step: 1,
+                    label: { Text(EditorStrings.inspectorStrokeWidth) },
+                    minimumValueLabel: { Text("1") },
+                    maximumValueLabel: { Text("24") }, onEditingChanged: { model.gestureActive = $0 })
+                Slider(
+                    value: styles.curve, in: -1...1,
+                    label: { Text(EditorStrings.inspectorCurve) }, onEditingChanged: { model.gestureActive = $0 }
+                )
+                .disabled(styles.arrowStyle.wrappedValue != .curved || model.selection.isEmpty)
+            }
+        case .line, .rectangle, .filledRectangle, .ellipse, .pencil:
+            Section(EditorStrings.inspectorStyle) {
+                Slider(
+                    value: styles.strokeWidth, in: 1...24, step: 1,
+                    label: { Text(EditorStrings.inspectorStrokeWidth) },
+                    minimumValueLabel: { Text("1") },
+                    maximumValueLabel: { Text("24") }, onEditingChanged: { model.gestureActive = $0 })
+            }
+        case .text:
+            Section(EditorStrings.inspectorStyle) {
+                Picker(EditorStrings.inspectorStyle, selection: styles.textStyle) {
+                    ForEach(TextStyleID.allCases, id: \.self) { style in
+                        Text(TextStyleTitles.title(for: style)).tag(style)
+                    }
+                }
+                Slider(
+                    value: styles.fontSize, in: 8...200, step: 1,
+                    label: { Text(EditorStrings.inspectorFontSize) },
+                    minimumValueLabel: { Text("8") },
+                    maximumValueLabel: { Text("200") }, onEditingChanged: { model.gestureActive = $0 })
+            }
+        case .counter:
+            Section(EditorStrings.inspectorStyle) {
+                Picker(EditorStrings.inspectorStyle, selection: styles.counterStyle) {
+                    ForEach(CounterStyleID.allCases, id: \.self) { style in
+                        Text(CounterStyleTitles.title(for: style)).tag(style)
+                    }
+                }
+                CounterNumberRow(model: model)
+            }
+        case .spotlight:
+            Section(EditorStrings.inspectorStyle) {
+                Slider(
+                    value: styles.spotlightDim, in: 0.1...0.9,
+                    label: { Text(EditorStrings.inspectorDim) }, onEditingChanged: { model.gestureActive = $0 })
+            }
+        case .pixelate, .blur:
+            Section(EditorStrings.inspectorStyle) {
+                Slider(
+                    value: styles.intensity, in: 2...64, step: 1,
+                    label: { Text(EditorStrings.inspectorIntensity) },
+                    minimumValueLabel: { Text("2") },
+                    maximumValueLabel: { Text("64") }, onEditingChanged: { model.gestureActive = $0 })
+                Text(EditorStrings.obscureHonestyNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        case .opaqueFill:
+            Section(EditorStrings.inspectorStyle) {
+                Text(EditorStrings.redactHonestyNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        case .select, .highlighter, .crop:
+            EmptyView()
+        }
+    }
+
+    private var arrangeSection: some View {
+        Section(EditorStrings.inspectorArrange) {
+            VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingS) {
+                Button(EditorStrings.inspectorBringFront) {
+                    model.moveSelectionZ(.front)
+                }
+                Button(EditorStrings.inspectorSendBack) {
+                    model.moveSelectionZ(.back)
+                }
+                Button(EditorStrings.inspectorForward) {
+                    model.moveSelectionZ(.forward)
+                }
+                Button(EditorStrings.inspectorBackward) {
+                    model.moveSelectionZ(.backward)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .disabled(model.selection.isEmpty)
+    }
+
+    /// Applies the picked preset, then resets to the prompt row so the
+    /// same preset can be applied again later.
+    private var applyPresetBinding: Binding<String?> {
+        Binding(
+            get: { appliedPresetID },
+            set: { value in
+                appliedPresetID = nil
+                guard let id = value,
+                    let row = model.stylePresetRows.first(where: { $0.id == id })
+                else {
+                    return
+                }
+                model.applyStylePreset(row)
+            })
+    }
+
+    private var presetSheet: some View {
+        VStack(spacing: OCDesignTokens.Geometry.paddingM) {
+            Text(EditorStrings.inspectorSavePreset)
+                .font(OCDesignTokens.Font.headline)
+            TextField(EditorStrings.inspectorPresetName, text: $presetName)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                Button(EditorStrings.inspectorCancel) {
+                    showingPresetSheet = false
+                }
+                .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(EditorStrings.inspectorSave) {
+                    model.saveStylePreset(name: presetName)
+                    presetName = ""
+                    showingPresetSheet = false
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(presetName.isEmpty)
+            }
+        }
+        .padding(OCDesignTokens.Geometry.paddingL)
+        .frame(width: 300)
+    }
+}
+
+/// Counter number editing: the selected counter's number when exactly
+/// one counter is selected, otherwise the next placed number.
+private struct CounterNumberRow: View {
+    @Bindable var model: EditorModel
+
+    var body: some View {
+        if let id = singleCounterID,
+            let object = model.document.object(id: id),
+            case .counter(_, let payload) = object
+        {
+            Stepper(
+                "\(EditorStrings.inspectorNumber): \(payload.number)",
+                value: Binding(
+                    get: { payload.number },
+                    set: { model.setCounterNumber(id: id, number: $0) }),
+                in: 1...9999)
+        } else {
+            Text("\(EditorStrings.inspectorNumber): \(model.document.nextCounterNumber)")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var singleCounterID: UUID? {
+        guard model.selection.count == 1, let id = model.selection.first,
+            let object = model.document.object(id: id), case .counter = object
+        else {
+            return nil
+        }
+        return id
+    }
+}

@@ -1,0 +1,28 @@
+# XcodeGen output (regenerated via `mise run generate`)
+*.xcodeproj/
+
+# Xcode user state
+xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+*.xcresult
+
+# SwiftPM
+.build/
+.swiftpm/
+
+# macOS
+.DS_Store
+
+# Mise (keep mise.toml + mise.lock; ignore local caches)
+.mise/cache/
+.mise/backups/
+
+# Gate evidence scratch (committed evidence lives in docs/gates/)
+*.log
+# ...except gate evidence itself: the plan requires full session logs
+# committed under docs/gates/phase-N/.
+!docs/gates/**/*.log
+
+# Local build outputs
+build/

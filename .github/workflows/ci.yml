@@ -1,0 +1,76 @@
+# OpenCapture CI. Runs the same `mise run verify` gate as local development.
+# Runner: OS-major label (never macos-latest) + explicit Xcode selection.
+# The hosted image still changes, so the workflow logs the actual image,
+# OS, architecture, and toolchain, and fails if the approved Xcode is absent.
+name: verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+env:
+  XCODE_VERSION: "26.5"
+  CODE_SIGNING_ALLOWED: NO
+
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Select approved Xcode (fail if unavailable)
+        run: |
+          set -euo pipefail
+          ls /Applications/ | grep -i xcode || true
+          CANDIDATE="/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          if [[ ! -d "$CANDIDATE" ]]; then
+            echo "FAIL: approved Xcode ${XCODE_VERSION} not on this runner" >&2
+            exit 1
+          fi
+          sudo xcode-select -s "$CANDIDATE"
+          xcodebuild -version
+
+      - name: Log runner identity
+        run: |
+          echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun swift --version
+
+      - name: Restore caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/mise
+            build/DerivedData
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: v1-macos-26-xcode${{ env.XCODE_VERSION }}-arm64-${{ hashFiles('mise.toml', 'mise.lock', 'Package.swift', 'Package.resolved', 'project.yml') }}
+          restore-keys: |
+            v1-macos-26-xcode${{ env.XCODE_VERSION }}-arm64-
+
+      - name: Install tools
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        with:
+          install: true
+
+      - name: Verify
+        run: mise run verify
+
+      - name: Test coverage accounting
+        run: mise run test-coverage-report
+
+      - name: Measure logic and renderer coverage
+        run: mise run test-coverage
+
+      - name: Preserve coverage reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shipping-library-coverage
+          path: build/coverage/libraries/
+          if-no-files-found: error
+          retention-days: 14

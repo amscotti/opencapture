@@ -1,0 +1,3 @@
+import Foundation
+@testable import SwiftUI
+import struct Foundation.Data

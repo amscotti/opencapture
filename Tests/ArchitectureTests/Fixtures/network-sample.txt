@@ -1,0 +1,8 @@
+import Foundation
+import Network
+
+func upload(data: Data) {
+    let session = URLSession.shared
+    let connection = NWConnection(host: "example.com", port: 443, using: .tls)
+    _ = (session, connection)
+}

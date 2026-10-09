@@ -1,0 +1,126 @@
+# OpenCapture — pinned external tools (plan §1.4).
+# swift-format is NOT pinned here: it ships with the selected Xcode toolchain (via `xcrun swift-format`).
+[tools]
+"aqua:yonaskolb/XcodeGen" = "2.46.0"
+"aqua:realm/SwiftLint" = "0.65.1"
+"aqua:cpisciotta/xcbeautify" = "3.2.1"
+
+[tasks.doctor]
+description = "Print and validate versions, developer dir, host, prerequisites"
+run = "Tools/doctor.sh"
+
+[tasks.bootstrap]
+description = "Install tools, run doctor, generate the project"
+depends = ["doctor", "generate"]
+run = "echo 'bootstrap: complete'"
+
+[tasks.generate]
+description = "Generate OpenCapture.xcodeproj from project.yml and verify scheme discovery"
+run = """
+set -euo pipefail
+xcodegen generate
+# NOTE: plain grep (not -q) consumes the whole stream so xcodebuild never sees SIGPIPE under pipefail.
+xcodebuild -project OpenCapture.xcodeproj -list | tee /dev/stderr | grep "OpenCapture" > /dev/null
+echo "generate: shared scheme discovered"
+"""
+
+[tasks.build]
+description = "Compile libraries (SwiftPM) and app (xcodebuild, unsigned); warnings are errors"
+depends = ["generate"]
+run = """
+set -euo pipefail
+swift build -Xswiftc -warnings-as-errors
+xcodebuild -project OpenCapture.xcodeproj -scheme OpenCapture -configuration Debug \\
+  -destination 'platform=macOS' -derivedDataPath build/DerivedData \\
+  CODE_SIGNING_ALLOWED=NO build 2>&1 | xcbeautify
+"""
+
+[tasks.build-app]
+description = "Build Debug, apply/verify local signature, print the .app path"
+run = "Tools/build-app.sh"
+
+[tasks.run]
+description = "Launch the locally built bundle through open"
+depends = ["build-app"]
+run = """
+set -euo pipefail
+APP_PATH="$(cat build/app-path.txt)"
+open "$APP_PATH"
+echo "launched: $APP_PATH"
+"""
+
+[tasks.format]
+description = "Apply Apple swift-format to all Swift sources"
+run = "xcrun swift-format format --in-place --recursive App Sources Tests Tools/Benchmark Package.swift"
+
+[tasks.lint]
+description = "SwiftLint plus swift-format lint --strict (non-overlapping rules)"
+run = """
+set -euo pipefail
+status=0
+swiftlint lint --strict || status=$?
+xcrun swift-format lint --strict --recursive App Sources Tests Tools/Benchmark Package.swift || status=$?
+exit "$status"
+"""
+
+[tasks.test]
+description = "T1 fast unit tests (deterministic, CI-safe)"
+run = "swift test -Xswiftc -warnings-as-errors --filter 'OCCoreTests|OCPlatformTests|OCDesignTests|OCHotkeysTests|OCSettingsTests|OCUISettingsTests|OCBackgroundTests|OCCaptureTests|OCScrollTests|OCExportTests|OCUIOverlayTests|OCTextTests|OCAnnotationTests|OCUIEditorTests|OCHistoryTests|OCUIHistoryTests|OCRecordingTests|OCUIRecordingTests|OCStudioTests|OCUIStudioTests'"
+
+[tasks.test-architecture]
+description = "T3 architecture tests (import graph, no-network, no milestone refs)"
+run = "swift test -Xswiftc -warnings-as-errors --filter 'ArchitectureTests'"
+
+[tasks.test-golden]
+description = "T2 golden-image tests (deterministic render fixtures)"
+run = "swift test -Xswiftc -warnings-as-errors --filter 'GoldenTests'"
+
+[tasks.test-coverage]
+description = "Logic/golden LLVM coverage with shipping-only summaries, LCOV and local HTML"
+run = "python3 -B Tools/test-coverage.py"
+
+[tasks.test-coverage-ui]
+description = "Local instrumented native workflow coverage including App orchestration"
+run = "python3 -B Tools/test-ui-coverage.py"
+
+[tasks.test-coverage-report]
+description = "Validate coverage accounting and malformed/duplicate report rejection"
+run = "python3 -B -m unittest discover -s Tools/Tests -p test_coverage_report.py"
+
+[tasks.verify]
+description = "Full gate: doctor + lint + T1/T2/T3 + unsigned build"
+# Sequential on purpose: mise runs `depends` in parallel, which interleaves
+# logs and contends on the SwiftPM build lock. Fail-fast via set -e.
+run = """
+set -euo pipefail
+mise run doctor
+mise run lint
+mise run test
+mise run test-architecture
+mise run test-golden
+mise run build
+echo 'verify: all gates passed'
+"""
+
+[tasks.test-integration]
+description = "T4 permissioned local integration through the smoke harness"
+run = "Tools/test-integration.sh"
+
+[tasks.test-ui-smoke]
+description = "Display selection and Quick Access panels through real AppKit layout cycles"
+run = "sh Tools/test-ui-smoke.sh"
+
+[tasks.test-crash-recovery]
+description = "T4 crash test: SIGKILL mid-recording, verify next-launch reconciliation"
+run = "sh Tools/test-crash-recovery.sh"
+
+[tasks.benchmark]
+description = "Repeatable local benchmarks with machine-readable results"
+run = """
+set -euo pipefail
+swift run -Xswiftc -warnings-as-errors capture-benchmark "$@"
+"""
+
+[tasks.release-build]
+description = "Release build, ad-hoc sign, package with checksums and toolchain manifest"
+run = "Tools/release-build.sh"

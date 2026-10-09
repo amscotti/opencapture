@@ -1,0 +1,1346 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "common.cancel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "common.chooseDifferentLocation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a Different Location"
+          }
+        }
+      }
+    },
+    "common.copyDetails": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Details"
+          }
+        }
+      }
+    },
+    "common.ok": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "common.openSettings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings"
+          }
+        }
+      }
+    },
+    "common.reportIssue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report an Issue"
+          }
+        }
+      }
+    },
+    "common.retry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        }
+      }
+    },
+    "error.OC-ANN-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The requested change does not apply to this document. Nothing was modified."
+          }
+        }
+      }
+    },
+    "error.OC-ANN-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not edit the document"
+          }
+        }
+      }
+    },
+    "error.OC-ANN-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The project file is damaged or incomplete. The stored file was left untouched."
+          }
+        }
+      }
+    },
+    "error.OC-ANN-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open the project"
+          }
+        }
+      }
+    },
+    "error.OC-ANN-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This project was saved by a newer version and cannot be opened here. It was not modified."
+          }
+        }
+      }
+    },
+    "error.OC-ANN-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project needs a newer OpenCapture"
+          }
+        }
+      }
+    },
+    "error.OC-APP-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another capture is already in progress. Finish or cancel it first."
+          }
+        }
+      }
+    },
+    "error.OC-APP-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Busy"
+          }
+        }
+      }
+    },
+    "error.OC-APP-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take a screenshot first, then annotate it from its card or this command."
+          }
+        }
+      }
+    },
+    "error.OC-APP-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to annotate"
+          }
+        }
+      }
+    },
+    "error.OC-APP-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no saved capture area, or the display it was on is gone. Draw a new area to store one."
+          }
+        }
+      }
+    },
+    "error.OC-APP-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No stored area"
+          }
+        }
+      }
+    },
+    "error.OC-CAP-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The screenshot could not be taken. Try again."
+          }
+        }
+      }
+    },
+    "error.OC-CAP-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture failed"
+          }
+        }
+      }
+    },
+    "error.OC-CAP-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenCapture needs Screen Recording permission to capture your screen. Grant it in System Settings, then try again."
+          }
+        }
+      }
+    },
+    "error.OC-CAP-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen Recording permission needed"
+          }
+        }
+      }
+    },
+    "error.OC-CAP-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The display or window disappeared before the capture completed."
+          }
+        }
+      }
+    },
+    "error.OC-CAP-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture target is gone"
+          }
+        }
+      }
+    },
+    "error.OC-CAP-004.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The capture was cancelled before it completed."
+          }
+        }
+      }
+    },
+    "error.OC-CAP-004.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture cancelled"
+          }
+        }
+      }
+    },
+    "error.OC-CORE-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An unexpected internal condition stopped the operation. Copy the details if you report it."
+          }
+        }
+      }
+    },
+    "error.OC-CORE-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Something Went Wrong"
+          }
+        }
+      }
+    },
+    "error.OC-DISP-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The display is no longer available. Check your connections and try again."
+          }
+        }
+      }
+    },
+    "error.OC-DISP-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display Unavailable"
+          }
+        }
+      }
+    },
+    "error.OC-ENV-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac cannot apply the requested capture environment. The capture continued without it."
+          }
+        }
+      }
+    },
+    "error.OC-ENV-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Environment not supported"
+          }
+        }
+      }
+    },
+    "error.OC-ENV-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Something changed for the capture could not be put back. Check the details and restore it by hand if needed."
+          }
+        }
+      }
+    },
+    "error.OC-ENV-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Environment not fully restored"
+          }
+        }
+      }
+    },
+    "error.OC-EXP-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image could not be encoded in the chosen format."
+          }
+        }
+      }
+    },
+    "error.OC-EXP-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export failed"
+          }
+        }
+      }
+    },
+    "error.OC-EXP-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This format cannot be encoded on this Mac yet."
+          }
+        }
+      }
+    },
+    "error.OC-EXP-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format unavailable"
+          }
+        }
+      }
+    },
+    "error.OC-EXP-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A filename could not be generated from the template."
+          }
+        }
+      }
+    },
+    "error.OC-EXP-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naming failed"
+          }
+        }
+      }
+    },
+    "error.OC-EXP-004.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The capture could not be written to its destination."
+          }
+        }
+      }
+    },
+    "error.OC-EXP-004.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save failed"
+          }
+        }
+      }
+    },
+    "error.OC-FILE-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file could not be staged for output. Check available disk space and try again."
+          }
+        }
+      }
+    },
+    "error.OC-FILE-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could Not Stage File"
+          }
+        }
+      }
+    },
+    "error.OC-FILE-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file could not be saved to the chosen destination. Your previous file, if any, is unchanged."
+          }
+        }
+      }
+    },
+    "error.OC-FILE-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could Not Save File"
+          }
+        }
+      }
+    },
+    "error.OC-FILE-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The staged file is no longer there. Stage the output again."
+          }
+        }
+      }
+    },
+    "error.OC-FILE-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Not Found"
+          }
+        }
+      }
+    },
+    "error.OC-GEOM-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The requested region has invalid dimensions. Adjust the selection and try again."
+          }
+        }
+      }
+    },
+    "error.OC-GEOM-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid Region"
+          }
+        }
+      }
+    },
+    "error.OC-GEOM-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected area is empty or outside every display. Try selecting again."
+          }
+        }
+      }
+    },
+    "error.OC-GEOM-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid selection"
+          }
+        }
+      }
+    },
+    "error.OC-HIST-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History is turned off, so this item was not kept. Enable history in Settings to keep future captures."
+          }
+        }
+      }
+    },
+    "error.OC-HIST-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History is off"
+          }
+        }
+      }
+    },
+    "error.OC-HIST-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This kind of item cannot be kept in history on this Mac."
+          }
+        }
+      }
+    },
+    "error.OC-HIST-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not kept in history"
+          }
+        }
+      }
+    },
+    "error.OC-HIST-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This history entry is damaged and cannot be restored. Other entries are unaffected."
+          }
+        }
+      }
+    },
+    "error.OC-HIST-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History entry damaged"
+          }
+        }
+      }
+    },
+    "error.OC-HIST-004.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This history entry no longer exists. It may have been deleted or pruned by retention."
+          }
+        }
+      }
+    },
+    "error.OC-HIST-004.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History entry missing"
+          }
+        }
+      }
+    },
+    "error.OC-HIST-005.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This item exceeds the history size limit and was not kept. Your saved file is unaffected."
+          }
+        }
+      }
+    },
+    "error.OC-HIST-005.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Item too large for history"
+          }
+        }
+      }
+    },
+    "error.OC-PIN-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image could not be pinned. Try again, or save it first and pin the file."
+          }
+        }
+      }
+    },
+    "error.OC-PIN-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not pin"
+          }
+        }
+      }
+    },
+    "error.OC-PIN-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The pinned image is gone and the pin cannot be restored. The pin was removed."
+          }
+        }
+      }
+    },
+    "error.OC-PIN-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned image missing"
+          }
+        }
+      }
+    },
+    "error.OC-PLAT-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch at login could not be changed. You can also toggle it in System Settings under General, then Login Items."
+          }
+        }
+      }
+    },
+    "error.OC-PLAT-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could Not Change Launch at Login"
+          }
+        }
+      }
+    },
+    "error.OC-PLAT-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image could not be copied to the clipboard."
+          }
+        }
+      }
+    },
+    "error.OC-PLAT-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy failed"
+          }
+        }
+      }
+    },
+    "error.OC-PLAT-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The capture sound could not be played."
+          }
+        }
+      }
+    },
+    "error.OC-PLAT-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sound unavailable"
+          }
+        }
+      }
+    },
+    "error.OC-PLAT-004.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image could not be printed. Check the printer and try again."
+          }
+        }
+      }
+    },
+    "error.OC-PLAT-004.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Printing failed"
+          }
+        }
+      }
+    },
+    "error.OC-PLAT-005.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This item could not be shared. Try again, or save it first and share the file."
+          }
+        }
+      }
+    },
+    "error.OC-PLAT-005.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sharing failed"
+          }
+        }
+      }
+    },
+    "error.OC-REC-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The recording could not be started. Check permissions and try again."
+          }
+        }
+      }
+    },
+    "error.OC-REC-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording failed"
+          }
+        }
+      }
+    },
+    "error.OC-REC-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenCapture needs Screen Recording permission to record your screen. Grant it in System Settings, then try again."
+          }
+        }
+      }
+    },
+    "error.OC-REC-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording permission needed"
+          }
+        }
+      }
+    },
+    "error.OC-REC-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The window or display being recorded disappeared. The recording was stopped."
+          }
+        }
+      }
+    },
+    "error.OC-REC-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording target gone"
+          }
+        }
+      }
+    },
+    "error.OC-REC-004.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The recording was discarded. Nothing was saved."
+          }
+        }
+      }
+    },
+    "error.OC-REC-004.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording discarded"
+          }
+        }
+      }
+    },
+    "error.OC-REC-005.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The recording stopped but its file could not be finished. Free some disk space and try a shorter recording."
+          }
+        }
+      }
+    },
+    "error.OC-REC-005.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not finish recording"
+          }
+        }
+      }
+    },
+    "error.OC-REC-006.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This combination of recording settings is not supported on this Mac. Lower the resolution or frame rate and try again."
+          }
+        }
+      }
+    },
+    "error.OC-REC-006.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings not supported"
+          }
+        }
+      }
+    },
+    "error.OC-REC-007.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected microphone or camera is unavailable. Pick another device or continue without it."
+          }
+        }
+      }
+    },
+    "error.OC-REC-007.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio or camera unavailable"
+          }
+        }
+      }
+    },
+    "error.OC-REC-008.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some recording sources are missing, so this project cannot be fully edited. Trim and background edits still work."
+          }
+        }
+      }
+    },
+    "error.OC-REC-008.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording sources incomplete"
+          }
+        }
+      }
+    },
+    "error.OC-REC-009.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This clip could not be trimmed. The original file is unchanged."
+          }
+        }
+      }
+    },
+    "error.OC-REC-009.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trim failed"
+          }
+        }
+      }
+    },
+    "error.OC-REC-010.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Focus shortcut could not run. The recording continued normally."
+          }
+        }
+      }
+    },
+    "error.OC-REC-010.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus shortcut failed"
+          }
+        }
+      }
+    },
+    "error.OC-SCR-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The scrolled frames share too little content to stitch. Scroll less between frames and try again."
+          }
+        }
+      }
+    },
+    "error.OC-SCR-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frames did not overlap"
+          }
+        }
+      }
+    },
+    "error.OC-SCR-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The stitched image reached the length limit. Finish here or start a shorter capture."
+          }
+        }
+      }
+    },
+    "error.OC-SCR-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scrolling capture too long"
+          }
+        }
+      }
+    },
+    "error.OC-SCR-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic scrolling needs the Accessibility grant. Grant it in System Settings, or scroll manually."
+          }
+        }
+      }
+    },
+    "error.OC-SCR-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic scrolling unavailable"
+          }
+        }
+      }
+    },
+    "error.OC-SCR-004.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The latest frame contradicts the stitch so far. Content may have shifted; finish or restart."
+          }
+        }
+      }
+    },
+    "error.OC-SCR-004.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frames do not line up"
+          }
+        }
+      }
+    },
+    "error.OC-SCR-005.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The view stopped moving. Scroll further, or finish the capture here."
+          }
+        }
+      }
+    },
+    "error.OC-SCR-005.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No scroll progress"
+          }
+        }
+      }
+    },
+    "error.OC-STU-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This preview frame could not be rendered. Try again; the project is unchanged."
+          }
+        }
+      }
+    },
+    "error.OC-STU-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview render failed"
+          }
+        }
+      }
+    },
+    "error.OC-STU-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The export was cancelled. No file was written."
+          }
+        }
+      }
+    },
+    "error.OC-STU-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export cancelled"
+          }
+        }
+      }
+    },
+    "error.OC-STU-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some of this project's sources are missing, so it cannot be rendered."
+          }
+        }
+      }
+    },
+    "error.OC-STU-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project sources missing"
+          }
+        }
+      }
+    },
+    "error.OC-STU-004.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This project was saved by a newer OpenCapture and cannot be opened here."
+          }
+        }
+      }
+    },
+    "error.OC-STU-004.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project too new"
+          }
+        }
+      }
+    },
+    "error.OC-STU-005.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The movie could not be exported. Free some disk space and try again."
+          }
+        }
+      }
+    },
+    "error.OC-STU-005.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export failed"
+          }
+        }
+      }
+    },
+    "error.OC-TXT-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On-device text detection failed. The manual highlighter size is used instead."
+          }
+        }
+      }
+    },
+    "error.OC-TXT-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text detection unavailable"
+          }
+        }
+      }
+    },
+    "error.OC-TXT-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image could not be read. Try a sharper capture with larger text."
+          }
+        }
+      }
+    },
+    "error.OC-TXT-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text recognition failed"
+          }
+        }
+      }
+    },
+    "error.OC-TXT-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text recognition does not support the requested language on this Mac."
+          }
+        }
+      }
+    },
+    "error.OC-TXT-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language not supported"
+          }
+        }
+      }
+    },
+    "error.OC-URL-001.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This OpenCapture link has missing or invalid parameters and was ignored."
+          }
+        }
+      }
+    },
+    "error.OC-URL-001.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command not understood"
+          }
+        }
+      }
+    },
+    "error.OC-URL-002.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This OpenCapture link asks for something that is not available right now."
+          }
+        }
+      }
+    },
+    "error.OC-URL-002.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command unavailable"
+          }
+        }
+      }
+    },
+    "error.OC-URL-003.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenCapture links are disabled in Settings, so this link was ignored."
+          }
+        }
+      }
+    },
+    "error.OC-URL-003.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automation links off"
+          }
+        }
+      }
+    },
+    "error.generic.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The operation could not be completed."
+          }
+        }
+      }
+    },
+    "error.generic.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Something went wrong"
+          }
+        }
+      }
+    },
+    "toast.confirmed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmed: %@"
+          }
+        }
+      }
+    },
+    "toast.error": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error: %@"
+          }
+        }
+      }
+    },
+    "toast.warning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warning: %@"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

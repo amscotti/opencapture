@@ -1,0 +1,200 @@
+# OpenCapture XcodeGen manifest (ADR-0001).
+# Generates OpenCapture.xcodeproj; the .xcodeproj itself is never committed.
+# Libraries and tests live in Package.swift; this file owns the app target,
+# its bundle metadata, and the shared scheme.
+
+name: OpenCapture
+
+options:
+  bundleIdPrefix: com.opencapture
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "26.5"
+  createIntermediateGroups: true
+
+configs:
+  Debug: debug
+  Release: release
+
+packages:
+  OpenCaptureLibs:
+    path: .
+
+settingGroups:
+  appBase:
+    base:
+      PRODUCT_BUNDLE_IDENTIFIER: com.opencapture.app
+      MARKETING_VERSION: 0.9.0
+      CURRENT_PROJECT_VERSION: 2
+      SWIFT_VERSION: "6.0"
+      SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+      SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+      GCC_TREAT_WARNINGS_AS_ERRORS: YES
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      # Apple-silicon-only v1 (D-03, provisional): thin arm64 bundles so
+      # no untested Intel slice ships. Adding Intel later requires
+      # build/runtime QA and artifact work.
+      ARCHS: arm64
+      # Ad-hoc local signing until a stable development identity is validated.
+      CODE_SIGN_IDENTITY: "-"
+      # Generated Info.plist keys (never a hand-assembled plist).
+      GENERATE_INFOPLIST_FILE: YES
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      INFOPLIST_KEY_LSUIElement: YES
+      INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+      # Provisional copyright holder; the owner confirms the release
+      # attribution at sign-off.
+      INFOPLIST_KEY_NSHumanReadableCopyright: Copyright © 2026 OpenCapture contributors.
+      # NOTE: no NSScreenCaptureUsageDescription — Xcode 26.5 drops that key
+      # from the generated plist (no OS screen-recording usage string exists);
+      # prompt behavior is verified separately.
+      INFOPLIST_KEY_NSMicrophoneUsageDescription: OpenCapture uses the microphone only when you enable microphone audio in a recording.
+      INFOPLIST_KEY_NSCameraUsageDescription: OpenCapture uses the camera only for the optional camera overlay in recordings.
+
+targets:
+  OpenCapture:
+    type: application
+    platform: macOS
+    settings:
+      groups:
+        - appBase
+    sources:
+      - path: App
+        excludes:
+          - OpenCapture.entitlements
+    dependencies:
+      - package: OpenCaptureLibs
+        product: OCCore
+      - package: OpenCaptureLibs
+        product: OCPlatform
+      - package: OpenCaptureLibs
+        product: OCDesign
+      - package: OpenCaptureLibs
+        product: OCHotkeys
+      - package: OpenCaptureLibs
+        product: OCSettings
+      - package: OpenCaptureLibs
+        product: OCUISettings
+      - package: OpenCaptureLibs
+        product: OCBackground
+      - package: OpenCaptureLibs
+        product: OCCapture
+      - package: OpenCaptureLibs
+        product: OCScroll
+      - package: OpenCaptureLibs
+        product: OCExport
+      - package: OpenCaptureLibs
+        product: OCUIOverlay
+      - package: OpenCaptureLibs
+        product: OCAnnotation
+      - package: OpenCaptureLibs
+        product: OCText
+      - package: OpenCaptureLibs
+        product: OCUIEditor
+      - package: OpenCaptureLibs
+        product: OCHistory
+      - package: OpenCaptureLibs
+        product: OCUIHistory
+      - package: OpenCaptureLibs
+        product: OCRecording
+      - package: OpenCaptureLibs
+        product: OCUIRecording
+      - package: OpenCaptureLibs
+        product: OCStudio
+      - package: OpenCaptureLibs
+        product: OCUIStudio
+    # Document types, the exported project UTI, the local command URL
+    # scheme, and the in-process Services entries. xcodegen merges these
+    # properties into App/DocumentTypes.plist and points INFOPLIST_FILE
+    # at it; the remaining keys stay generated via INFOPLIST_KEY_*
+    # (verified in the built bundle).
+    #
+    # Automation metadata sources (verify against code, never drift):
+    # - URL commands: Sources/OCPlatform/URLCommands.swift (vocabulary),
+    #   Sources/OCPlatform/URLCommandParser.swift (parser), App/URLHandling.swift (dispatch)
+    # - NSMessage selectors: App/ServiceHandlers.swift (ServiceProvider)
+    # - Import types: Sources/OCCore/SupportedMediaTypes.swift
+    # - Open routing: Sources/OCUIEditor/OpenTypes.swift
+    info:
+      path: App/DocumentTypes.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: com.opencapture.commands
+            CFBundleURLSchemes:
+              - opencapture
+        NSServices:
+          - NSMenuItem:
+              default: Annotate with OpenCapture
+            NSMessage: annotateService
+            NSPasteboardTypes:
+              - NSFilenamesPboardType
+            NSSendTypes:
+              - NSFilenamesPboardType
+          - NSMenuItem:
+              default: Pin with OpenCapture
+            NSMessage: pinService
+            NSPasteboardTypes:
+              - NSFilenamesPboardType
+            NSSendTypes:
+              - NSFilenamesPboardType
+          - NSMenuItem:
+              default: Annotate Image with OpenCapture
+            NSMessage: annotateService
+            NSPasteboardTypes:
+              - NSTIFFPboardType
+            NSSendTypes:
+              - NSTIFFPboardType
+          - NSMenuItem:
+              default: Pin Image with OpenCapture
+            NSMessage: pinService
+            NSPasteboardTypes:
+              - NSTIFFPboardType
+            NSSendTypes:
+              - NSTIFFPboardType
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: OpenCapture project
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - com.opencapture.project
+            CFBundleTypeExtensions:
+              - ocproj
+          - CFBundleTypeName: Image
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.png
+              - public.jpeg
+              - public.heic
+              - public.heif
+              - public.tiff
+              - com.microsoft.bmp
+              - com.compuserve.gif
+          - CFBundleTypeName: Movie
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.mpeg-4-movie
+              - public.movie
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.opencapture.project
+            UTTypeDescription: OpenCapture project
+            UTTypeConformsTo:
+              - com.apple.package
+              - public.composite-content
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - ocproj
+    entitlements:
+      path: App/OpenCapture.entitlements
+    scheme:
+      management:
+        shared: true
+
+schemes:
+  OpenCapture:
+    build:
+      targets:
+        OpenCapture: all
+    run:
+      config: Debug
