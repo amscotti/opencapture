@@ -17,6 +17,11 @@ final class ToastWindowController {
         return panel.frame
     }
 
+    var windowNumber: UInt32? {
+        guard let panel, panel.isVisible else { return nil }
+        return UInt32(bitPattern: Int32(truncatingIfNeeded: panel.windowNumber))
+    }
+
     func show(_ message: String, style: ToastStyle = .confirmation, near corner: QAOCornerPosition) {
         generation += 1
         let shown = generation
@@ -150,8 +155,16 @@ enum AlertPresenter {
             NSPasteboard.general.setString(presented.detailsSummary, forType: .string)
         } else if response == .alertSecondButtonReturn, error.recovery != nil {
             if error.recovery == .openSettings {
-                SystemSettingsLinks.open(
-                    error.code == .scrollDriverUnavailable ? .accessibility : .screenRecording)
+                let pane: SystemSettingsPane
+                switch error.code {
+                case .scrollDriverUnavailable:
+                    pane = .accessibility
+                case .launchAtLoginFailed:
+                    pane = .loginItems
+                default:
+                    pane = .screenRecording
+                }
+                SystemSettingsLinks.open(pane)
             }
         }
     }

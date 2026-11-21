@@ -80,7 +80,7 @@ extension SessionController {
         scrollSetupPanel?.dismiss()
         scrollSetupPanel = nil
         let snapshot = await settings.current()
-        let scale = displayScale(at: CGPoint(x: region.midX, y: region.midY))
+        let scale = displayScale(for: region)
         let configuration: ScrollSession.Configuration
         do {
             configuration = try scrollConfiguration(
@@ -92,9 +92,7 @@ extension SessionController {
         let progress = ScrollProgressModel()
         progress.showsCaptureButton = mode == .manual
         showScrollProgressPanel(model: progress, region: region)
-        let source = scrollFrameSource(
-            region: region, snapshot: snapshot,
-            excluding: excludingWindowIDsWithProgress())
+        let source = scrollFrameSource(region: region, snapshot: snapshot)
         let session = ScrollSession(configuration: configuration, frameSource: source)
         scrollStopRequested = false
         await performScrollRun(
@@ -222,7 +220,7 @@ extension SessionController {
     }
 
     private func scrollFrameSource(
-        region: CGRect, snapshot: OCSettingsSnapshot, excluding: [UInt32]
+        region: CGRect, snapshot: OCSettingsSnapshot
     ) -> RegionFrameSource {
         var options = captureOptions(snapshot: snapshot)
         options.cursor = .exclude
@@ -232,7 +230,7 @@ extension SessionController {
             }
             return try await self.coordinator.grabAreaLive(
                 rectAppKit: region, options: options,
-                excludingWindowIDs: excluding
+                excludingWindowIDs: self.excludingWindowIDsWithProgress()
             ).image
         }
     }
@@ -388,7 +386,9 @@ extension SessionController {
         }
     }
 
-    private func displayScale(at pointAppKit: CGPoint) -> Double {
-        snapshots.first { $0.frame.contains(pointAppKit) }?.scale ?? 1
+    private func displayScale(for regionAppKit: CGRect) -> Double {
+        let frames = snapshots.map(\.geometryFrame)
+        return OCGeometry.classifySelection(regionAppKit, displays: frames)?
+            .outputScale.pixelsPerPoint ?? 1
     }
 }

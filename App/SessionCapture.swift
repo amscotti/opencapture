@@ -147,12 +147,26 @@ final class CaptureCoordinator {
         guard let live = fresh.windows.first(where: { $0.windowID == window.windowID }) else {
             throw OCError(code: .captureTargetGone, details: ["window": String(window.windowID)])
         }
-        let center = CGPoint(x: live.frameQuartzPoints.midX, y: live.frameQuartzPoints.midY)
-        let scale = quartzFrames.first { $0.framePoints.contains(center) }?.scale ?? OCScale(pixelsPerPoint: 1)
+        let scale = Self.displayScale(for: live.frameQuartzPoints, in: quartzFrames)
         let request = WindowCaptureRequest(windowID: live.windowID, scale: scale, options: inputs.options)
         let result = try await capture.captureWindow(request, window: live)
-        let framed = WindowFramingApplier.apply(image: result.image, prefs: inputs.framing) ?? result.image
+        let framed =
+            WindowFramingApplier.apply(
+                image: result.image, prefs: inputs.framing, scale: result.scale.pixelsPerPoint) ?? result.image
         return Output(kind: .window, image: framed, scale: result.scale, window: live)
+    }
+
+    private static func displayScale(for windowFrame: CGRect, in displays: [OCDisplayFrame]) -> OCScale {
+        let best =
+            displays
+            .map { display -> (area: CGFloat, scale: OCScale) in
+                let overlap = display.framePoints.intersection(windowFrame)
+                let area = overlap.isNull ? 0 : overlap.width * overlap.height
+                return (area, display.scale)
+            }
+            .filter { $0.area > 0 }
+            .max { $0.area < $1.area }
+        return best?.scale ?? OCScale(pixelsPerPoint: 1)
     }
 
     private func executeDisplay(displayID: UInt32, inputs: Inputs) async throws -> Output {
@@ -189,7 +203,7 @@ final class CaptureCoordinator {
 /// padding) into the captured pixels. Unresolvable backgrounds fall
 /// back to transparent rather than failing the capture.
 enum WindowFramingApplier {
-    static func apply(image: CGImage, prefs: WindowFramingPrefs) -> CGImage? {
+    static func apply(image: CGImage, prefs: WindowFramingPrefs, scale: Double = 1) -> CGImage? {
         let fill: BackgroundFill
         switch prefs.background {
         case .transparent:
@@ -201,11 +215,16 @@ enum WindowFramingApplier {
         case .customImage(let path):
             fill = imageFill(url: URL(fileURLWithPath: path)) ?? .none
         }
+        let factor = CGFloat(max(scale, 1))
         let framing = WindowFraming(
             includeShadow: prefs.includeShadow,
             style: FramingStyle(
-                padding: prefs.padding, background: fill, contentCornerRadius: 12,
-                shadowRadius: 40, shadowOpacity: 0.35, shadowOffsetY: 12))
+                padding: prefs.padding * factor,
+                background: fill,
+                contentCornerRadius: 12 * factor,
+                shadowRadius: 40 * factor,
+                shadowOpacity: 0.35,
+                shadowOffsetY: 12 * factor))
         return FramingRenderer.compose(base: image, style: framing.effectiveStyle)
     }
 

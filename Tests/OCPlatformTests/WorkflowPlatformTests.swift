@@ -50,9 +50,18 @@ private func expectFailure(_ raw: String, _ expected: URLCommandError) {
         expectFailure(
             "opencapture://capture?x=0&y=0&width=0&height=5",
             .invalidValue(parameter: "region", expected: "width and height >= 1"))
+        let negativeOrigin = try parse("opencapture://capture?x=-100&y=-200&width=300&height=200").get()
+        #expect(
+            negativeOrigin
+                == .capture(
+                    mode: nil, copy: nil, save: nil,
+                    region: URLCommand.Region(minX: -100, minY: -200, width: 300, height: 200), display: nil))
         expectFailure(
-            "opencapture://capture?x=-1&y=0&width=5&height=5",
-            .invalidValue(parameter: "x", expected: "integer >= 0"))
+            "opencapture://capture?x=abc&y=0&width=5&height=5",
+            .invalidValue(parameter: "x", expected: "integer"))
+        expectFailure(
+            "opencapture://capture?x=0&y=0&width=-5&height=5",
+            .invalidValue(parameter: "width", expected: "integer >= 0"))
         expectFailure(
             "opencapture://capture?mode=area&display=1",
             .invalidValue(parameter: "mode", expected: "display when display is set"))

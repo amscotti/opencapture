@@ -6,6 +6,8 @@ import OCCore
 /// ANN-05). Requests and observations stay inside this framework boundary.
 enum VisionOperationQueue {
     private static let queue = DispatchQueue(label: "com.opencapture.vision", qos: .userInitiated)
+    private static let metadataQueue = DispatchQueue(
+        label: "com.opencapture.vision.metadata", qos: .userInitiated)
     private static let slots = VisionSlots()
 
     static func perform<Value: Sendable>(_ operation: @escaping @Sendable () throws -> Value) async throws -> Value {
@@ -33,10 +35,10 @@ enum VisionOperationQueue {
         }
     }
 
-    /// Metadata probes share the same boundary. This is used only from
-    /// external synchronous capability queries, never inside an operation.
+    /// Metadata probes run on a dedicated non-blocking metadata queue
+    /// so they never stall behind active OCR/highlight jobs.
     static func metadata<Value>(_ operation: () throws -> Value) rethrows -> Value {
-        try queue.sync(execute: operation)
+        try metadataQueue.sync(execute: operation)
     }
 }
 

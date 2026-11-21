@@ -285,6 +285,18 @@ public final class SettingsViewModel {
         SystemSettingsLinks.open(pane)
     }
 
+    /// Maps a presented error's stable ID to its System Settings recovery pane.
+    public static func systemSettingsPane(forErrorID id: String) -> SystemSettingsPane {
+        switch id {
+        case OCError.Code.launchAtLoginFailed.rawValue:
+            return .loginItems
+        case OCError.Code.scrollDriverUnavailable.rawValue:
+            return .accessibility
+        default:
+            return .screenRecording
+        }
+    }
+
     public func completeOnboarding() async {
         await persist { $0.hasCompletedOnboarding = true }
     }

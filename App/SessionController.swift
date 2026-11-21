@@ -254,12 +254,7 @@ final class SessionController {
     func cancelled() async {
         dismissSelection()
         await coordinator.reset()
-        // Pending one-shot recording overrides belong to the cancelled
-        // session; a later capture must not inherit its GIF flavor.
-        pendingRecordingGIF = false
-        pendingRecordingWindow = nil
-        pendingRecordingWindowFrame = nil
-        pendingCopyOverride = false
+        resetPendingSessionOverrides()
         phase = .idle
     }
 
@@ -268,8 +263,22 @@ final class SessionController {
         Task {
             await coordinator.reset()
         }
+        resetPendingSessionOverrides()
         phase = .idle
         AlertPresenter.show(error)
+    }
+
+    private func resetPendingSessionOverrides() {
+        // Pending one-shot capture/recording overrides belong to the
+        // cancelled/aborted session; later captures must never inherit them.
+        pendingRecordingGIF = false
+        pendingRecordingArea = nil
+        pendingRecordingWindow = nil
+        pendingRecordingWindowFrame = nil
+        pendingCopyOverride = false
+        pendingFormatOverride = nil
+        pendingFramingOverride = nil
+        aioSession = false
     }
 
     func dismissSelection() {
@@ -281,6 +290,9 @@ final class SessionController {
         var ids = selection?.windowNumbers ?? []
         if let qao = qaoController.windowNumber {
             ids.append(qao)
+        }
+        if let toastWindow = toast.windowNumber {
+            ids.append(toastWindow)
         }
         return ids
     }

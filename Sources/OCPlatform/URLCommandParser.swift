@@ -242,6 +242,13 @@ extension URLCommandParser {
         }
     }
 
+    fileprivate static func signedInt(_ raw: String, parameter: String) throws -> Int {
+        guard let value = Int(raw) else {
+            throw URLCommandError.invalidValue(parameter: parameter, expected: "integer")
+        }
+        return value
+    }
+
     fileprivate static func nonNegativeInt(_ raw: String, parameter: String) throws -> Int {
         guard let value = Int(raw), value >= 0 else {
             throw URLCommandError.invalidValue(parameter: parameter, expected: "integer >= 0")
@@ -259,8 +266,8 @@ extension URLCommandParser {
             throw URLCommandError.invalidValue(
                 parameter: "region", expected: "x, y, width, and height together")
         }
-        let minX = try nonNegativeInt(params["x"] ?? "", parameter: "x")
-        let minY = try nonNegativeInt(params["y"] ?? "", parameter: "y")
+        let minX = try signedInt(params["x"] ?? "", parameter: "x")
+        let minY = try signedInt(params["y"] ?? "", parameter: "y")
         let width = try nonNegativeInt(params["width"] ?? "", parameter: "width")
         let height = try nonNegativeInt(params["height"] ?? "", parameter: "height")
         guard width >= 1, height >= 1 else {

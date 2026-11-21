@@ -106,14 +106,44 @@ public struct VisionTextRecognizer: TextRecognizer, Sendable {
                 bounds: flipped, text: candidate.string,
                 confidence: candidate.confidence)
         }
-        // Reading order: top to bottom, left to right within a row.
-        let ordered = blocks.sorted {
-            if abs($0.bounds.minY - $1.bounds.minY) > 0.01 {
-                return $0.bounds.minY < $1.bounds.minY
+        // Reading order: cluster into visual rows relative to each block's
+        // line height (so tall scroll canvases don't merge rows and tiny
+        // images don't split them), then sort left-to-right within each row.
+        return RecognizedText(blocks: Self.readingOrder(blocks))
+    }
+
+    /// Orders recognized blocks top-to-bottom by line-height-relative rows,
+    /// and left-to-right within each row.
+    public static func readingOrder(_ blocks: [RecognizedTextBlock]) -> [RecognizedTextBlock] {
+        let ySorted = blocks.sorted {
+            if $0.bounds.midY != $1.bounds.midY {
+                return $0.bounds.midY < $1.bounds.midY
             }
             return $0.bounds.minX < $1.bounds.minX
         }
-        return RecognizedText(blocks: ordered)
+        var rows: [[RecognizedTextBlock]] = []
+        var rowBounds: [CGRect] = []
+        for block in ySorted {
+            if let lastRect = rowBounds.last, sameRow(lastRect, block.bounds) {
+                rows[rows.count - 1].append(block)
+                rowBounds[rowBounds.count - 1] = lastRect.union(block.bounds)
+            } else {
+                rows.append([block])
+                rowBounds.append(block.bounds)
+            }
+        }
+        return rows.flatMap { row in
+            row.sorted { $0.bounds.minX < $1.bounds.minX }
+        }
+    }
+
+    private static func sameRow(_ row: CGRect, _ candidate: CGRect) -> Bool {
+        let minHeight = min(row.height, candidate.height)
+        guard minHeight > 0 else {
+            return row.midY == candidate.midY
+        }
+        let overlap = min(row.maxY, candidate.maxY) - max(row.minY, candidate.minY)
+        return overlap >= minHeight * 0.5
     }
 
     /// Reports requested languages the running OS cannot recognize

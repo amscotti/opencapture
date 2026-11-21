@@ -230,4 +230,17 @@ import Testing
             #expect(error.code == .scrollNoProgress)
         }
     }
+
+    @Test func renderPreservesDisplayP3ColorProfile() throws {
+        let displayP3 = try #require(CGColorSpace(name: CGColorSpace.displayP3))
+        let page = try #require(ScrollFixtures.texturedPage(width: Self.width, height: 350, space: displayP3))
+        var stitcher = ScrollStitcher(axis: .vertical, limits: ScrollLimits())
+        for offset in [0, 150] {
+            let frame = try #require(
+                ScrollFixtures.frame(of: page, offset: offset, length: Self.frameLength, axis: .vertical))
+            _ = try stitcher.append(frame)
+        }
+        let result = try stitcher.render()
+        #expect(OCColorPolicy.classify(result.image.colorSpace) == .displayP3)
+    }
 }

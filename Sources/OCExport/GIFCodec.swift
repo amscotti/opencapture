@@ -36,11 +36,8 @@ public enum GIFEncoder {
         let width = max(Int((Double(image.width) * scale).rounded()), 1)
         let height = max(Int((Double(image.height) * scale).rounded()), 1)
         guard
-            let space = image.colorSpace,
-            let context = CGContext(
-                data: nil, width: width, height: height,
-                bitsPerComponent: 8, bytesPerRow: 0,
-                space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            let context = RGBBitmapContext.make(
+                width: width, height: height, preferring: image.colorSpace)
         else {
             return nil
         }

@@ -36,7 +36,9 @@ struct FixturePixel {
 }
 
 enum ScrollFixtures {
-    static func pixelImage(width: Int, height: Int, paint: (Int, Int) -> FixturePixel) -> CGImage? {
+    static func pixelImage(
+        width: Int, height: Int, space: CGColorSpace? = nil, paint: (Int, Int) -> FixturePixel
+    ) -> CGImage? {
         guard width > 0, height > 0 else {
             return nil
         }
@@ -51,7 +53,7 @@ enum ScrollFixtures {
                 pixels[base + 3] = 255
             }
         }
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else {
+        guard let colorSpace = space ?? CGColorSpace(name: CGColorSpace.sRGB) else {
             return nil
         }
         guard
@@ -63,7 +65,7 @@ enum ScrollFixtures {
         return CGImage(
             width: width, height: height,
             bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-            space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
             provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
@@ -72,11 +74,11 @@ enum ScrollFixtures {
     /// real page density), while the low bits add 2-D texture (like
     /// text columns). A pure coordinate hash has near-uniform line
     /// means and is unmatchable by design — this is not that.
-    static func texturedPage(width: Int, height: Int) -> CGImage? {
+    static func texturedPage(width: Int, height: Int, space: CGColorSpace? = nil) -> CGImage? {
         var rng = FixtureLCG(state: 0x5EED)
         let rowBase = (0..<height).map { _ in 16 + rng.next(bound: 224) }
         let colBase = (0..<width).map { _ in rng.next(bound: 128) }
-        return pixelImage(width: width, height: height) { column, row in
+        return pixelImage(width: width, height: height, space: space) { column, row in
             let tex = ((column &* 73 &+ (column &* row) &* 37) & 0xF) - 8
             let value = UInt8(min(max(rowBase[row] / 2 + colBase[column] / 2 + tex, 0), 255))
             return FixturePixel(red: value, green: 255 &- value, blue: UInt8((Int(value) &* 3) & 0xFF))

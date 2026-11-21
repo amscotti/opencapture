@@ -55,7 +55,7 @@ private struct FixedBackend: PermissionBackend {
         // Every pane carries at least one fallback behind its primary link.
         for pane: SystemSettingsPane in [
             .screenRecording, .microphone, .camera, .inputMonitoring, .accessibility, .privacyRoot,
-            .keyboardShortcuts,
+            .keyboardShortcuts, .loginItems,
         ] {
             #expect(pane.candidateURLs.count >= (pane == .privacyRoot ? 1 : 2))
         }
@@ -111,6 +111,7 @@ private struct FixedBackend: PermissionBackend {
         for kind in PermissionKind.allCases {
             #expect(all.contains(backend.query(kind)))
         }
+        #expect(backend.query(.inputMonitoring) != .unknown)
     }
 }
 

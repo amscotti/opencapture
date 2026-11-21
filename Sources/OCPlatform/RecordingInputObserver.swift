@@ -186,9 +186,9 @@ public actor GlobalInputObserver {
         }
         running = true
         let height = await MainActor.run { () -> Double in
-            let screens = NSScreen.screens
-            let main = NSScreen.main ?? screens.first
-            return Double(main?.frame.height ?? 0)
+            // AppKit desktop origin anchors at the primary display (screens.first),
+            // never the active-focus screen (NSScreen.main).
+            Double(NSScreen.screens.first?.frame.height ?? 0)
         }
         mainDisplayHeight = height
         let throttle = 1 / Self.cursorHertz
