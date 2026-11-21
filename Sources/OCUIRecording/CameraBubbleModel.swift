@@ -21,6 +21,10 @@ public final class CameraBubbleModel {
     /// Incremental drag translation in SwiftUI points (right/down positive).
     public var onDrag: ((CGVector) -> Void)?
     public var onToggleFullscreen: (() -> Void)?
+    /// When hosted inside an AppKit bubble panel, the hosting view tracks
+    /// screen-space mouse drags so moving the panel does not feed back
+    /// into SwiftUI's global gesture space.
+    public var usesHostWindowDrag: Bool = false
 
     public init(
         frame: CGImage? = nil,

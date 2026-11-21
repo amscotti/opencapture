@@ -248,6 +248,7 @@ extension SessionController {
         guard
             let request = RecordingRunBuilder.streamRequest(
                 target: inputs.target, preset: inputs.config.preset,
+                retinaDownscale: inputs.config.retinaDownscale,
                 windowFrameQuartz: pendingRecordingWindowFrame,
                 environment: StreamRequestEnvironment(
                     snapshots: snapshots, mainHeightPoints: inputs.mainHeight,
@@ -277,21 +278,20 @@ extension SessionController {
             }
             return tap
         }()
-        let bridge = RecordingInputBridge(onKeyChord: { [weak self] chord in
-            Task { @MainActor [weak self] in self?.noteChord(chord) }
-        })
+        let bridge = RecordingInputBridge()
         let applier = LiveEnvironmentApplier(
             focusBridge: FocusBridge(
                 enterShortcutName: selection.focusShortcutName,
                 exitShortcutName: selection.focusExitShortcutName))
-        let cameraOutput = cameraOutputSize(
+        let cameraOutput = Self.cameraOutputSize(
             geometry: inputs.geometry, windowFrameQuartz: pendingRecordingWindowFrame,
             scale: inputs.geometry.pixelsPerPoint)
         let decision = CameraEditDecision(
             shape: selection.cameraShape,
             rect: CameraBubbleLayout.rect(
                 outputWidth: cameraOutput.width, outputHeight: cameraOutput.height,
-                cameraAspect: 16 / 9, position: selection.cameraPosition),
+                cameraAspect: CameraBubbleLayout.aspectRatio(for: selection.cameraShape),
+                position: selection.cameraPosition),
             mirrored: selection.cameraMirrored)
         return RecordingRunSources(
             screen: screen, mic: mic, camera: camera, bridge: bridge, applier: applier,
@@ -315,21 +315,6 @@ extension SessionController {
             clauses.append(.focusBridge)
         }
         return await EnvironmentLease.acquire(clauses, using: applier)
-    }
-
-    private func cameraOutputSize(
-        geometry: OutputGeometry, windowFrameQuartz: CGRect?, scale: Double
-    ) -> (width: Int, height: Int) {
-        if geometry.sourceWidth > 0, geometry.sourceHeight > 0 {
-            return (geometry.sourceWidth, geometry.sourceHeight)
-        }
-        if let frame = windowFrameQuartz {
-            return (
-                max(Int((frame.width * scale).rounded()), 16),
-                max(Int((frame.height * scale).rounded()), 16)
-            )
-        }
-        return (1920, 1080)
     }
 
     private func recordingCallbacks(soundsEnabled: Bool, runID: UUID) -> RecordingCallbacks {
@@ -358,12 +343,28 @@ extension SessionController {
                     self.noteMicSilent(silent)
                 }
             },
+            onKeyChord: { [weak self] chord in
+                Task { @MainActor [weak self] in
+                    guard let self, self.recordingRun?.id == runID else { return }
+                    self.noteChord(chord)
+                }
+            },
             onPhase: { [weak self] phase in
                 Task { @MainActor [weak self] in
                     guard let self, let run = self.recordingRun, run.id == runID,
                         !run.isFinalizing || phase == .finalizing || phase == .idle
                     else { return }
                     await self.noteServicePhase(phase)
+                }
+            },
+            onStreamStopped: { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, let run = self.recordingRun, run.id == runID else { return }
+                    let presented = ErrorPresentation.present(OCError(code: .recordingTargetGone))
+                    self.toastNearQAO("\(presented.title) \(presented.message)", style: .warning)
+                    if !run.isFinalizing {
+                        self.finalizeRecording()
+                    }
                 }
             })
     }

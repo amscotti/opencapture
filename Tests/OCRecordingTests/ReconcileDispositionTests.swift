@@ -156,4 +156,39 @@ import Testing
         let survivors = try FileManager.default.contentsOfDirectory(atPath: prior.deletingLastPathComponent().path)
         #expect(survivors.count == 2)
     }
+
+    @Test func reconcileSweepsStaleFlattenedFilesOnly() async throws {
+        let root = try tempDir(named: "oc-reconcile-flat")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let staleFlat = root.appendingPathComponent("old.flattened.mp4")
+        let freshFlat = root.appendingPathComponent("fresh.flattened.mp4")
+        try Data([1, 2]).write(to: staleFlat)
+        try Data([3, 4]).write(to: freshFlat)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: staleFlat.path)
+        let dispositions = await RecordingReconciler.reconcile(stagingRoot: root)
+        #expect(dispositions.contains(.discarded(name: "old.flattened.mp4", reason: "stale-flattened")))
+        #expect(!FileManager.default.fileExists(atPath: staleFlat.path))
+        #expect(FileManager.default.fileExists(atPath: freshFlat.path))
+    }
+
+    @Test func recoveredBundlesListAndCommitCleansStaging() async throws {
+        try await EncoderGate.run {
+            let root = try tempDir(named: "oc-recover-commit")
+            defer { try? FileManager.default.removeItem(at: root) }
+            let staging = root.appendingPathComponent("take.staging", isDirectory: true)
+            let retainedRoot = root.appendingPathComponent("retained", isDirectory: true)
+            try await writePlayableBundle(at: staging)
+            try Data(#"{"startedAt":"x"}"#.utf8).write(
+                to: staging.appendingPathComponent(SourceBundleLayout.inProgressMarker))
+            _ = await RecordingReconciler.reconcile(stagingRoot: root)
+            let recovered = RecordingReconciler.recoveredBundles(stagingRoot: root)
+            #expect(recovered.count == 1)
+            let committed = try await RecordingReconciler.commitRecoveredBundle(
+                at: recovered[0], retainedRoot: retainedRoot)
+            #expect(committed.pathExtension == SourceBundleLayout.bundleExtension)
+            #expect(FileManager.default.fileExists(atPath: committed.path))
+            #expect(RecordingReconciler.recoveredBundles(stagingRoot: root).isEmpty)
+        }
+    }
 }

@@ -48,8 +48,8 @@ public enum MediaDevices {
             deviceTypes: [.microphone, .external],
             mediaType: .audio, position: .unspecified
         ).devices
-        if let uniqueID {
-            return devices.first { $0.uniqueID == uniqueID }
+        if let uniqueID, let match = devices.first(where: { $0.uniqueID == uniqueID }) {
+            return match
         }
         return AVCaptureDevice.default(for: .audio) ?? devices.first
     }
@@ -59,8 +59,8 @@ public enum MediaDevices {
             deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera],
             mediaType: .video, position: .unspecified
         ).devices
-        if let uniqueID {
-            return devices.first { $0.uniqueID == uniqueID }
+        if let uniqueID, let match = devices.first(where: { $0.uniqueID == uniqueID }) {
+            return match
         }
         return AVCaptureDevice.default(for: .video) ?? devices.first
     }
@@ -75,13 +75,15 @@ public enum MediaDevices {
 public final class LiveMicRecorder: NSObject, AudioSource, @unchecked Sendable {
     private let lock = NSLock()
     private var session: AVCaptureSession?
+    private var cancelled = false
     private var framesContinuation: AsyncStream<AudioFrame>.Continuation?
     private var formatsContinuation: AsyncStream<AudioFormatChange>.Continuation?
-    private var formatObserver: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
     private let requestedUID: String?
 
     public let frames: AsyncStream<AudioFrame>
     public let formatChanges: AsyncStream<AudioFormatChange>
+    public var onUnexpectedStop: (@Sendable (String) -> Void)?
 
     public init(deviceUID: String? = nil) {
         requestedUID = deviceUID
@@ -97,6 +99,9 @@ public final class LiveMicRecorder: NSObject, AudioSource, @unchecked Sendable {
     }
 
     public func start() async throws {
+        if lock.withLock({ cancelled }) {
+            throw OCError(code: .recordingCancelled, details: ["stage": "mic-start"])
+        }
         guard let device = MediaDevices.audioDevice(uniqueID: requestedUID) else {
             throw OCError(code: .recordingDeviceUnavailable, details: ["device": "microphone"])
         }
@@ -119,22 +124,35 @@ public final class LiveMicRecorder: NSObject, AudioSource, @unchecked Sendable {
         } catch {
             throw RecordingErrorMapper.map(error, stage: "mic-start")
         }
-        lock.withLock { self.session = session }
-        observeFormatChanges(session: session)
-        await runOnUtility(CaptureSessionBox(session: session)) { $0.session.startRunning() }
+        let aborted = lock.withLock {
+            if cancelled { return true }
+            self.session = session
+            return false
+        }
+        if aborted {
+            throw OCError(code: .recordingCancelled, details: ["stage": "mic-start"])
+        }
+        observeSession(session: session, device: device)
+        let started = await startCaptureSession(CaptureSessionBox(session: session)) { [lock] in
+            lock.withLock { self.cancelled }
+        }
+        if !started {
+            lock.withLock { self.session = nil }
+            removeObservers()
+            throw OCError(code: .recordingCancelled, details: ["stage": "mic-start"])
+        }
     }
 
     public func stop() async {
         let session: AVCaptureSession? = lock.withLock {
+            cancelled = true
             let session = self.session
             self.session = nil
             return session
         }
-        if let observer = lock.withLock({ formatObserver }) {
-            NotificationCenter.default.removeObserver(observer)
-        }
+        removeObservers()
         if let session {
-            await runOnUtility(CaptureSessionBox(session: session)) { $0.session.stopRunning() }
+            await runOnCaptureQueue(CaptureSessionBox(session: session)) { $0.session.stopRunning() }
         }
         lock.withLock {
             framesContinuation?.finish()
@@ -144,14 +162,57 @@ public final class LiveMicRecorder: NSObject, AudioSource, @unchecked Sendable {
         }
     }
 
-    private func observeFormatChanges(session: AVCaptureSession) {
-        let observer = NotificationCenter.default.addObserver(
+    private func removeObservers() {
+        let existing: [NSObjectProtocol] = lock.withLock {
+            let list = observers
+            observers = []
+            return list
+        }
+        for observer in existing {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    private func observeSession(session: AVCaptureSession, device: AVCaptureDevice) {
+        let center = NotificationCenter.default
+        let deviceName = device.localizedName
+        let format = center.addObserver(
             forName: .AVCaptureInputPortFormatDescriptionDidChange,
             object: session, queue: nil
         ) { [weak self] _ in
             self?.noteFormatChange()
         }
-        lock.withLock { formatObserver = observer }
+        let disconnected = center.addObserver(
+            forName: AVCaptureDevice.wasDisconnectedNotification,
+            object: device, queue: nil
+        ) { [weak self] _ in
+            self?.handleDeviceDisconnected(name: deviceName)
+        }
+        let runtimeError = center.addObserver(
+            forName: AVCaptureSession.runtimeErrorNotification,
+            object: session, queue: nil
+        ) { [weak self] notification in
+            let message =
+                (notification.userInfo?[AVCaptureSessionErrorKey] as? Error).map { String(describing: $0) }
+                ?? "mic-runtime-error"
+            self?.handleSessionError(reason: message)
+        }
+        lock.withLock { observers = [format, disconnected, runtimeError] }
+    }
+
+    private func handleDeviceDisconnected(name: String) {
+        noteFormatChange()
+        onUnexpectedStop?("mic-disconnected:\(name)")
+    }
+
+    private func handleSessionError(reason: String) {
+        lock.withLock {
+            framesContinuation?.finish()
+            formatsContinuation?.finish()
+            framesContinuation = nil
+            formatsContinuation = nil
+        }
+        onUnexpectedStop?(reason)
     }
 
     private func noteFormatChange() {
@@ -191,112 +252,5 @@ extension LiveMicRecorder: AVCaptureAudioDataOutputSampleBufferDelegate {
             return (48_000, 2)
         }
         return (basic.mSampleRate, Int(basic.mChannelsPerFrame))
-    }
-}
-
-/// Live camera source over AVFoundation (REC-06): full-frame BGRA
-/// pixels on the shared host clock. Shape/position/mirror/fullscreen
-/// are edit decisions applied at export, never here.
-public final class LiveCameraRecorder: NSObject, CameraSource, @unchecked Sendable {
-    private let lock = NSLock()
-    private var session: AVCaptureSession?
-    private var continuation: AsyncStream<VideoFrame>.Continuation?
-    private let requestedUID: String?
-
-    public let frames: AsyncStream<VideoFrame>
-
-    public init(deviceUID: String? = nil) {
-        requestedUID = deviceUID
-        var box: AsyncStream<VideoFrame>.Continuation?
-        frames = AsyncStream(bufferingPolicy: MediaStreamPolicy.cameraFrames) { box = $0 }
-        continuation = box
-        super.init()
-    }
-
-    public func start() async throws {
-        guard let device = MediaDevices.cameraDevice(uniqueID: requestedUID) else {
-            throw OCError(code: .recordingDeviceUnavailable, details: ["device": "camera"])
-        }
-        let session = AVCaptureSession()
-        session.sessionPreset = .high
-        do {
-            let input = try AVCaptureDeviceInput(device: device)
-            guard session.canAddInput(input) else {
-                throw OCError(code: .recordingDeviceUnavailable, details: ["device": "camera"])
-            }
-            session.addInput(input)
-            let output = AVCaptureVideoDataOutput()
-            output.videoSettings = [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-            ]
-            output.alwaysDiscardsLateVideoFrames = false
-            guard session.canAddOutput(output) else {
-                throw OCError(code: .recordingDeviceUnavailable, details: ["device": "camera"])
-            }
-            session.addOutput(output)
-            let queue = DispatchQueue(label: "com.opencapture.camera", qos: .userInitiated)
-            output.setSampleBufferDelegate(self, queue: queue)
-        } catch let ocError as OCError {
-            throw ocError
-        } catch {
-            throw RecordingErrorMapper.map(error, stage: "camera-start")
-        }
-        lock.withLock { self.session = session }
-        await runOnUtility(CaptureSessionBox(session: session)) { $0.session.startRunning() }
-    }
-
-    public func stop() async {
-        let session: AVCaptureSession? = lock.withLock {
-            let session = self.session
-            self.session = nil
-            return session
-        }
-        if let session {
-            await runOnUtility(CaptureSessionBox(session: session)) { $0.session.stopRunning() }
-        }
-        lock.withLock {
-            continuation?.finish()
-            continuation = nil
-        }
-    }
-}
-
-extension LiveCameraRecorder: AVCaptureVideoDataOutputSampleBufferDelegate {
-    public func captureOutput(
-        _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
-        from connection: AVCaptureConnection
-    ) {
-        _ = output
-        _ = connection
-        guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else {
-            return
-        }
-        let hostTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
-        let arrival = RecordingClock.now()
-        _ = lock.withLock {
-            continuation?.yield(
-                VideoFrame(
-                    pixelBuffer: pixels,
-                    hostTime: hostTime.isFinite && hostTime > 0 ? hostTime : arrival))
-        }
-    }
-}
-
-/// Sendable box for the non-Sendable capture session: start/stop run
-/// on a utility queue without capturing the session directly.
-private final class CaptureSessionBox: @unchecked Sendable {
-    let session: AVCaptureSession
-
-    init(session: AVCaptureSession) {
-        self.session = session
-    }
-}
-
-private func runOnUtility(_ boxed: CaptureSessionBox, _ work: @escaping @Sendable (CaptureSessionBox) -> Void) async {
-    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-        DispatchQueue.global(qos: .userInitiated).async {
-            work(boxed)
-            continuation.resume()
-        }
     }
 }

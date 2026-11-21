@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 import OCCore
 import OCDesign
 import OCExport
@@ -37,6 +38,7 @@ extension SessionController {
             return
         }
         guard let poster = await moviePoster(url: finished.flattenedStagedURL) else {
+            await discardRecordingOutputs(finished)
             abortRecording(with: OCError(code: .outputFailed, recovery: .retry))
             return
         }
@@ -142,14 +144,15 @@ extension SessionController {
     func moviePoster(url: URL) async -> (
         image: CGImage, encoded: EncodedImage
     )? {
-        // AVAsset cannot read GIFs as movies: the poster is the
-        // first decoded frame, never a blank fallback.
+        // AVAsset cannot read GIFs as movies: decode only frame 0 through
+        // ImageIO so large GIFs never load every frame into memory.
         if url.pathExtension.lowercased() == "gif",
-            let decoded = try? GIFDecoder.decode(url: url),
-            let first = decoded.frames.first,
-            let encoded = try? ImageEncoder.encode(first.image, format: .png, quality: 1)
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            CGImageSourceGetCount(source) > 0,
+            let first = CGImageSourceCreateImageAtIndex(source, 0, nil),
+            let encoded = try? ImageEncoder.encode(first, format: .png, quality: 1)
         {
-            return (first.image, encoded)
+            return (first, encoded)
         }
         if let thumbnail = await MovieProbe.thumbnail(url: url),
             let encoded = try? ImageEncoder.encode(thumbnail, format: .png, quality: 1)
@@ -212,6 +215,60 @@ extension SessionController {
         try? FileManager.default.removeItem(at: finished.flattenedStagedURL)
         if let bundle = finished.bundleURL {
             try? FileManager.default.removeItem(at: bundle)
+        }
+    }
+
+    /// Delivers complete `.recovered` crash survivors staged by
+    /// `RecordingReconciler` so no verified take stays stranded.
+    func recoverPendingRecordings(studioDocuments: StudioDocumentController?) async {
+        let paths = OCPaths.default()
+        let survivors = RecordingReconciler.recoveredBundles(stagingRoot: paths.recordingsTemp)
+        guard !survivors.isEmpty else {
+            return
+        }
+        let snapshot = await settings.current()
+        for bundleURL in survivors {
+            do {
+                let manifest = try SourceBundleReader.loadManifest(bundleURL: bundleURL)
+                let decisions = FlattenedDecisions(
+                    cursor: snapshot.recording.cursorMode,
+                    clicks: snapshot.recording.clickEnabled ? snapshot.recording.clickStyle : nil,
+                    keysVisible: snapshot.recording.keyDisplayEnabled,
+                    keysShortcutsOnly: snapshot.recording.keyDisplayMode == .modifiersOnly,
+                    keyTheme: snapshot.recording.keyDisplayTheme,
+                    camera: manifest.hasCameraTrack ? CameraEditDecision() : nil)
+                let stagedOutput = paths.recordingsTemp.appendingPathComponent(
+                    "\(UUID().uuidString).flattened.mp4")
+                try await FlattenedExporter.export(
+                    bundleURL: bundleURL, decisions: decisions, outputURL: stagedOutput)
+                var info = try await MovieProbe.probe(url: stagedOutput)
+                info.hasMicAudio = manifest.hasMicTrack
+                info.hasSystemAudio = manifest.hasSystemTrack
+                info.hasCameraTrack = manifest.hasCameraTrack
+                let retain = snapshot.recording.retainEditableSources && snapshot.historyRetention != .off
+                let committedBundle: URL?
+                if retain {
+                    committedBundle = try await RecordingReconciler.commitRecoveredBundle(
+                        at: bundleURL, retainedRoot: paths.sources)
+                } else {
+                    try? FileManager.default.removeItem(at: bundleURL)
+                    committedBundle = nil
+                }
+                let finished = FinishedRecording(
+                    bundleURL: committedBundle, flattenedStagedURL: stagedOutput, info: info,
+                    flavor: .mp4, duration: manifest.outputDuration,
+                    droppedVideo: manifest.droppedVideoFrames,
+                    droppedAudio: manifest.droppedAudioBuffers,
+                    droppedCamera: manifest.droppedCameraFrames,
+                    idleVideo: manifest.idleVideoFrames, pauseCount: 0)
+                let selection = RecordingSetupSelection(
+                    prefs: snapshot.recording, target: .display(index: 0, name: nil))
+                await deliverRecording(finished, selection: selection)
+            } catch {
+                await studioDocuments?.openBundle(
+                    bundleURL, filename: bundleURL.deletingPathExtension().lastPathComponent)
+                try? FileManager.default.removeItem(at: bundleURL)
+            }
         }
     }
 }

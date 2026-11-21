@@ -12,6 +12,7 @@ extension RecordingService {
     // MARK: - Setup
 
     func checkDisk() throws {
+        try? FileManager.default.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
         let values = try? FileManager.default.attributesOfFileSystem(
             forPath: stagingRoot.path)
         let free = (values?[.systemFreeSize] as? Int) ?? 0
@@ -91,7 +92,6 @@ extension RecordingService {
         }
         for await frame in mic.frames {
             await micQueue?.push(frame)
-            segmentMicIfNeeded(rate: frame.sampleRate, channels: frame.channels, hostTime: frame.hostTime)
         }
         pumpFinished()
     }
@@ -273,6 +273,7 @@ extension RecordingService {
             if isMutedSample(hostTime: frame.hostTime) {
                 return
             }
+            await segmentMicIfNeeded(rate: frame.sampleRate, channels: frame.channels, hostTime: frame.hostTime)
         } else {
             noteSystemLevel(frame)
         }

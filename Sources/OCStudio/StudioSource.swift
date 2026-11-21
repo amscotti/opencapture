@@ -13,6 +13,10 @@ public struct StudioSource: Sendable, Hashable, Equatable, Codable {
     /// Source timeline length in output seconds.
     public var duration: Double
     public var frameRate: Double
+    /// Recording output time of screen frame 0 for bundle sources
+    /// (`screen.mp4` starts at 0 while the journal and audio use
+    /// recording output seconds).
+    public var screenStartOutput: Double
 
     public init(
         kind: StudioSourceKind,
@@ -20,7 +24,8 @@ public struct StudioSource: Sendable, Hashable, Equatable, Codable {
         width: Int = 0,
         height: Int = 0,
         duration: Double = 0,
-        frameRate: Double = 30
+        frameRate: Double = 30,
+        screenStartOutput: Double = 0
     ) {
         self.kind = kind
         self.files = files
@@ -28,6 +33,7 @@ public struct StudioSource: Sendable, Hashable, Equatable, Codable {
         self.height = height
         self.duration = duration
         self.frameRate = frameRate
+        self.screenStartOutput = screenStartOutput
     }
 
     public init(from decoder: Decoder) throws {
@@ -38,6 +44,7 @@ public struct StudioSource: Sendable, Hashable, Equatable, Codable {
         height = try container.decodeIfPresent(Int.self, forKey: .height) ?? 0
         duration = try container.decodeIfPresent(Double.self, forKey: .duration) ?? 0
         frameRate = try container.decodeIfPresent(Double.self, forKey: .frameRate) ?? 30
+        screenStartOutput = try container.decodeIfPresent(Double.self, forKey: .screenStartOutput) ?? 0
     }
 }
 

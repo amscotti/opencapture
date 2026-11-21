@@ -45,6 +45,7 @@ public struct ScreenStreamRequest: Sendable, Equatable {
 public final class LiveScreenRecorder: NSObject, ScreenSource, @unchecked Sendable {
     private let lock = NSLock()
     private var stream: SCStream?
+    private var cancelled = false
     private var framesContinuation: AsyncStream<VideoFrame>.Continuation?
     private var audioContinuation: AsyncStream<AudioFrame>.Continuation?
     private let request: ScreenStreamRequest
@@ -69,11 +70,17 @@ public final class LiveScreenRecorder: NSObject, ScreenSource, @unchecked Sendab
     }
 
     public func start() async throws {
+        if lock.withLock({ cancelled }) {
+            throw OCError(code: .recordingCancelled, details: ["stage": "screen-start"])
+        }
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         } catch {
             throw RecordingErrorMapper.map(error, stage: "screen-content")
+        }
+        if lock.withLock({ cancelled }) {
+            throw OCError(code: .recordingCancelled, details: ["stage": "screen-start"])
         }
         let filter = try resolveFilter(content: content)
         let configuration = makeConfiguration()
@@ -87,12 +94,24 @@ public final class LiveScreenRecorder: NSObject, ScreenSource, @unchecked Sendab
         } catch {
             throw RecordingErrorMapper.map(error, stage: "screen-output")
         }
-        lock.withLock { self.stream = stream }
+        let abortedBeforeStart: Bool = lock.withLock {
+            if cancelled { return true }
+            self.stream = stream
+            return false
+        }
+        if abortedBeforeStart {
+            throw OCError(code: .recordingCancelled, details: ["stage": "screen-start"])
+        }
         do {
             try await stream.startCapture()
         } catch {
             lock.withLock { self.stream = nil }
             throw RecordingErrorMapper.map(error, stage: "screen-start")
+        }
+        if lock.withLock({ cancelled }) {
+            lock.withLock { self.stream = nil }
+            try? await stream.stopCapture()
+            throw OCError(code: .recordingCancelled, details: ["stage": "screen-start"])
         }
     }
 
@@ -146,6 +165,7 @@ public final class LiveScreenRecorder: NSObject, ScreenSource, @unchecked Sendab
 
     public func stop() async {
         let stream: SCStream? = lock.withLock {
+            cancelled = true
             let stream = self.stream
             self.stream = nil
             return stream

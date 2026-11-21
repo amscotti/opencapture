@@ -11,6 +11,9 @@ public struct StudioTimelineView: View {
     @AccessibilityFocusState private var playheadFocused: Bool
     /// Anchor for the option-drag range selection (cut range).
     @State private var selectionAnchor: Double?
+    /// Initial segment boundary captured at the start of a trim drag
+    /// so translations never compound quadratically frame over frame.
+    @State private var trimDragOrigin: (key: String, boundary: Double)?
 
     public init(model: StudioDocumentModel) {
         self.model = model
@@ -211,17 +214,21 @@ public struct StudioTimelineView: View {
             .gesture(
                 DragGesture()
                     .onChanged { value in
-                        let delta = value.translation.width / model.pointsPerSecond
-                        switch edge {
-                        case .start:
-                            model.trimSegment(
-                                id: segment.id, edge: .start, to: segment.sourceStart + delta,
-                                coalesceKey: "trim-\(segment.id.uuidString)-start")
-                        case .end:
-                            model.trimSegment(
-                                id: segment.id, edge: .end, to: segment.sourceEnd + delta,
-                                coalesceKey: "trim-\(segment.id.uuidString)-end")
+                        let dragKey = "\(segment.id.uuidString)-\(edge == .start ? "start" : "end")"
+                        let origin: Double
+                        if let existing = trimDragOrigin, existing.key == dragKey {
+                            origin = existing.boundary
+                        } else {
+                            origin = edge == .start ? segment.sourceStart : segment.sourceEnd
+                            trimDragOrigin = (dragKey, origin)
                         }
+                        let delta = value.translation.width / model.pointsPerSecond
+                        model.trimSegment(
+                            id: segment.id, edge: edge, to: origin + delta,
+                            coalesceKey: "trim-\(dragKey)")
+                    }
+                    .onEnded { _ in
+                        trimDragOrigin = nil
                     }
             )
             // Keyboard/VoiceOver trim: Tab to a handle, then arrows

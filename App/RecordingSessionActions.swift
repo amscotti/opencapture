@@ -29,6 +29,9 @@ extension SessionController {
                 self.sound.playTickSound()
             }
         }
+        model.onCancel = { [weak self] in
+            Task { @MainActor [weak self] in self?.cancelRecordingCountdown() }
+        }
         let panel = FloatingPanelController<RecordingCountdownView>()
         recordingCountdownPanel = panel
         panel.onClose = { [weak self] in
@@ -62,15 +65,18 @@ extension SessionController {
 
     private func cancelRecordingCountdown() {
         guard let run = recordingRun else {
+            dismissRecordingCountdown()
             return
         }
-        recordingCountdownModel?.cancel()
+        dismissRecordingCountdown()
         Task {
             await run.service.discard()
+            await teardownRecording(expected: run)
         }
     }
 
     func dismissRecordingCountdown() {
+        recordingCountdownPanel?.onClose = nil
         recordingCountdownPanel?.dismiss()
         recordingCountdownPanel = nil
         recordingCountdownModel = nil
@@ -136,7 +142,7 @@ extension SessionController {
 
     private func startRecordingTimer(run: RecordingRun) {
         run.timer?.invalidate()
-        run.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        run.timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in await self?.tickRecording(run: run) }
         }
     }
@@ -248,13 +254,18 @@ extension SessionController {
         }
         run.cameraDecision.fullscreen.toggle()
         if run.cameraDecision.fullscreen {
+            run.savedCameraRect = run.cameraDecision.rect
             run.cameraDecision.rect = CameraBubbleLayout.fullscreenRect(
                 outputWidth: run.cameraOutputWidth, outputHeight: run.cameraOutputHeight,
                 cameraAspect: 16 / 9)
         } else {
-            run.cameraDecision.rect = CameraBubbleLayout.rect(
-                outputWidth: run.cameraOutputWidth, outputHeight: run.cameraOutputHeight,
-                cameraAspect: 16 / 9, position: run.selection.cameraPosition)
+            run.cameraDecision.rect =
+                run.savedCameraRect
+                ?? CameraBubbleLayout.rect(
+                    outputWidth: run.cameraOutputWidth, outputHeight: run.cameraOutputHeight,
+                    cameraAspect: CameraBubbleLayout.aspectRatio(for: run.cameraDecision.shape),
+                    position: run.selection.cameraPosition)
+            run.savedCameraRect = nil
         }
         let decision = run.cameraDecision
         run.hudModel.setCamera(visible: decision.visible, fullscreen: decision.fullscreen)

@@ -107,28 +107,28 @@ public actor StudioPreviewService {
         }
         let longEdge = max(Double(document.source.width), Double(document.source.height))
         let proxyScale = longEdge > 0 ? min(Self.proxyLongEdge / longEdge, 1) : 1
+        let maxDecode = CGSize(width: Self.proxyLongEdge, height: Self.proxyLongEdge)
         let inputs = StudioFrameInputs(
             document: document, timelineTime: timelineTime, journal: journal,
             screenFrame: { sourceTime in
-                frameAt(url: providers.screenURL, time: sourceTime)
+                frameAt(url: providers.screenURL, time: sourceTime, maximumSize: maxDecode)
             },
             cameraFrame: { sourceTime in
                 guard let cameraURL = providers.cameraURL else {
                     return nil
                 }
-                return frameAt(url: cameraURL, time: sourceTime)
+                return frameAt(url: cameraURL, time: sourceTime, maximumSize: maxDecode)
             },
             proxyScale: proxyScale)
         return StudioRenderGraph.render(inputs)
     }
 
-    /// Exact-frame read for scrub/preview providers.
-    public nonisolated static func frameAt(url: URL, time: Double) -> CGImage? {
-        let asset = AVURLAsset(url: url)
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
+    /// Exact-frame read for scrub/preview providers, reusing a cached
+    /// `AVAssetImageGenerator` per `(url, maximumSize)` for responsive scrubbing.
+    public nonisolated static func frameAt(
+        url: URL, time: Double, maximumSize: CGSize = .zero
+    ) -> CGImage? {
+        let generator = PreviewGeneratorPool.shared.generator(for: url, maximumSize: maximumSize)
         var actual = CMTime.zero
         return try? generator.copyCGImage(
             at: CMTime(seconds: time, preferredTimescale: 600), actualTime: &actual)
@@ -139,6 +139,46 @@ public actor StudioPreviewService {
         hasher.combine(document)
         hasher.combine(time.bitPattern)
         return String(hasher.finalize())
+    }
+}
+
+/// Thread-safe bounded LRU cache of `AVAssetImageGenerator` instances so
+/// repeated scrub/preview reads avoid recreating decoders every frame.
+private final class PreviewGeneratorPool: @unchecked Sendable {
+    static let shared = PreviewGeneratorPool()
+
+    private struct Key: Hashable {
+        let path: String
+        let width: Int
+        let height: Int
+    }
+
+    private let lock = NSLock()
+    private var entries: [(key: Key, generator: AVAssetImageGenerator)] = []
+    private let limit = 8
+
+    func generator(for url: URL, maximumSize: CGSize) -> AVAssetImageGenerator {
+        let key = Key(path: url.path, width: Int(maximumSize.width), height: Int(maximumSize.height))
+        return lock.withLock {
+            if let index = entries.firstIndex(where: { $0.key == key }) {
+                let entry = entries.remove(at: index)
+                entries.append(entry)
+                return entry.generator
+            }
+            let asset = AVURLAsset(url: url)
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            if maximumSize.width > 0, maximumSize.height > 0 {
+                generator.maximumSize = maximumSize
+            }
+            entries.append((key: key, generator: generator))
+            if entries.count > limit {
+                entries.removeFirst(entries.count - limit)
+            }
+            return generator
+        }
     }
 }
 

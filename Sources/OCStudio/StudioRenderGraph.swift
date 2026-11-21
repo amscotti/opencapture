@@ -82,12 +82,14 @@ public enum StudioRenderGraph {
             segmentStart: StudioTimeMap.timelineTime(at: segment.sourceStart, segments: segments) ?? 0,
             frameInterval: 1 / frameRate,
             settings: inputs.document.blur)
+        let firstSampleOffsets = offsets
         var samples: [CGImage] = []
-        for offset in offsets {
+        for offset in firstSampleOffsets {
             let sampleTimeline = inputs.timelineTime + offset
             guard
                 let sampleSource = StudioTimeMap.sourceTime(at: sampleTimeline, segments: segments),
-                let composed = composeSingle(inputs: inputs, sourceTime: sampleSource, timelineTime: sampleTimeline)
+                let composed = composeForeground(
+                    inputs: inputs, sourceTime: sampleSource, timelineTime: sampleTimeline)
             else {
                 continue
             }
@@ -96,11 +98,14 @@ public enum StudioRenderGraph {
         guard let first = samples.first else {
             return nil
         }
-        let averaged = samples.count == 1 ? first : (average(frames: samples) ?? first)
-        guard let scale = postScale, scale < 1, scale > 0 else {
-            return averaged
+        let blurred = samples.count == 1 ? first : (average(frames: samples) ?? first)
+        guard let wrapped = applyBackground(blurred, style: inputs.document.background.style) else {
+            return nil
         }
-        return downscale(averaged, scale: scale) ?? averaged
+        guard let scale = postScale, scale < 1, scale > 0 else {
+            return wrapped
+        }
+        return downscale(wrapped, scale: scale) ?? wrapped
     }
 
     /// Proxy-first render: source frames downscale before the overlay
@@ -117,29 +122,39 @@ public enum StudioRenderGraph {
         guard let sourceTime = StudioTimeMap.sourceTime(at: inputs.timelineTime, segments: segments) else {
             return nil
         }
-        let slice = windowedEvents(inputs.journal.events, at: sourceTime).map { event -> JournalEvent in
-            var scaled = event
-            if let pointX = event.x {
-                scaled.x = pointX * scale
+        let slice = windowedEvents(inputs.journal.events, at: sourceTime + document.source.screenStartOutput)
+            .map { event -> JournalEvent in
+                var scaled = event
+                if let pointX = event.x {
+                    scaled.x = pointX * scale
+                }
+                if let pointY = event.y {
+                    scaled.y = pointY * scale
+                }
+                if let hotspotX = event.hotspotX {
+                    scaled.hotspotX = hotspotX * scale
+                }
+                if let hotspotY = event.hotspotY {
+                    scaled.hotspotY = hotspotY * scale
+                }
+                return scaled
             }
-            if let pointY = event.y {
-                scaled.y = pointY * scale
-            }
-            if let hotspotX = event.hotspotX {
-                scaled.hotspotX = hotspotX * scale
-            }
-            if let hotspotY = event.hotspotY {
-                scaled.hotspotY = hotspotY * scale
-            }
-            return scaled
-        }
         var proxy = inputs
         proxy.document = document
         proxy.journal = EventJournal(document: EventJournalDocument(events: slice))
         let screenProvider = inputs.screenFrame
         let cameraProvider = inputs.cameraFrame
+        let expectedWidth =
+            document.source.width > 0
+            ? max(Int((Double(document.source.width) * scale).rounded()), 1) : 0
         proxy.screenFrame = { time in
-            screenProvider(time).flatMap { downscale($0, scale: scale) }
+            guard let frame = screenProvider(time) else { return nil }
+            if expectedWidth > 0, frame.width != document.source.width,
+                abs(frame.width - expectedWidth) <= 2
+            {
+                return frame
+            }
+            return downscale(frame, scale: scale)
         }
         proxy.cameraFrame = { time in
             cameraProvider(time).flatMap { downscale($0, scale: scale) }
@@ -216,11 +231,25 @@ public enum StudioRenderGraph {
 
     /// Single-sample composite at one source/timeline time pair.
     public static func composeSingle(inputs: StudioFrameInputs, sourceTime: Double, timelineTime: Double) -> CGImage? {
+        guard let foreground = composeForeground(inputs: inputs, sourceTime: sourceTime, timelineTime: timelineTime)
+        else {
+            return nil
+        }
+        return applyBackground(foreground, style: inputs.document.background.style)
+    }
+
+    /// Foreground composite (overlays, highlight, zoom) without background wrap
+    /// so motion blur never re-renders the static background layer per sample.
+    static func composeForeground(
+        inputs: StudioFrameInputs, sourceTime: Double, timelineTime: Double
+    ) -> CGImage? {
         guard let screen = inputs.screenFrame(sourceTime) else {
             return nil
         }
         let document = inputs.document
-        let moment = FrameMoment(journal: inputs.journal, time: sourceTime)
+        let overlayTime =
+            sourceTime + (document.source.kind == .bundle ? document.source.screenStartOutput : 0)
+        let moment = FrameMoment(journal: inputs.journal, time: overlayTime)
         let decisions = FlattenedDecisions(
             cursor: document.cursor.mode,
             cursorScale: document.cursor.scale,
@@ -238,12 +267,8 @@ public enum StudioRenderGraph {
             return nil
         }
         let highlighted = applyHighlight(
-            overlaid, highlight: document.cursor.highlight, journal: inputs.journal, at: sourceTime)
-        let zoomed = applyZoom(highlighted, value: document.zoom.value(at: timelineTime))
-        if let style = document.background.style {
-            return BackgroundRenderer.compose(content: zoomed, style: style)
-        }
-        return zoomed
+            overlaid, highlight: document.cursor.highlight, journal: inputs.journal, at: overlayTime)
+        return applyZoom(highlighted, value: document.zoom.value(at: timelineTime))
     }
 
 }

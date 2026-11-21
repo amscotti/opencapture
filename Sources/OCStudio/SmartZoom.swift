@@ -248,12 +248,20 @@ public enum SmartZoomGenerator {
         return normalize(pixelKeys, width: sourceWidth, height: sourceHeight)
     }
 
+    private struct PanWaypoint: Sendable {
+        var time: Double
+        var pointX: Double
+        var pointY: Double
+        var scale: Double
+    }
+
     private struct ZoomSpan: Sendable {
         var start: Double
         var end: Double
         var pointX: Double
         var pointY: Double
         var scale: Double
+        var waypoints: [PanWaypoint] = []
     }
 
     private static func clickSpans(events: [JournalEvent], config: SmartZoomConfig) -> [ZoomSpan] {
@@ -308,6 +316,17 @@ public enum SmartZoomGenerator {
         for span in spans {
             if let last = result.last, span.start - last.end <= gap {
                 result[result.count - 1].end = max(last.end, span.end)
+                let previous =
+                    last.waypoints.last
+                    ?? PanWaypoint(
+                        time: last.start, pointX: last.pointX, pointY: last.pointY, scale: last.scale)
+                let distance = hypot(span.pointX - previous.pointX, span.pointY - previous.pointY)
+                if distance > 1 || abs(span.scale - previous.scale) > 0.01 {
+                    result[result.count - 1].waypoints.append(
+                        PanWaypoint(
+                            time: max(span.start, previous.time),
+                            pointX: span.pointX, pointY: span.pointY, scale: span.scale))
+                }
             } else {
                 result.append(span)
             }
@@ -323,25 +342,39 @@ public enum SmartZoomGenerator {
             guard end > start else {
                 continue
             }
-            let centerX = span.pointX
-            let centerY = span.pointY
+            var currentX = span.pointX
+            var currentY = span.pointY
+            var currentScale = span.scale
             // Keys carry pixel centers here; the caller normalizes by
-            // the source size. Ease-in, hold, ease-out.
+            // the source size. Ease-in, optional intermediate pans, hold, ease-out.
             keys.append(
                 StudioZoomKey(
-                    time: start, centerX: centerX, centerY: centerY, scale: 1, origin: .smart))
+                    time: start, centerX: currentX, centerY: currentY, scale: 1, origin: .smart))
             keys.append(
                 StudioZoomKey(
-                    time: min(start + config.easeSeconds, end), centerX: centerX, centerY: centerY,
-                    scale: span.scale, origin: .smart))
+                    time: min(start + config.easeSeconds, end), centerX: currentX, centerY: currentY,
+                    scale: currentScale, origin: .smart))
+            for stop in span.waypoints where stop.time > start && stop.time < end {
+                keys.append(
+                    StudioZoomKey(
+                        time: stop.time, centerX: currentX, centerY: currentY,
+                        scale: currentScale, origin: .smart))
+                currentX = stop.pointX
+                currentY = stop.pointY
+                currentScale = stop.scale
+                keys.append(
+                    StudioZoomKey(
+                        time: min(stop.time + config.easeSeconds, end), centerX: currentX, centerY: currentY,
+                        scale: currentScale, origin: .smart))
+            }
             keys.append(
                 StudioZoomKey(
-                    time: end, centerX: centerX, centerY: centerY, scale: span.scale, origin: .smart))
+                    time: end, centerX: currentX, centerY: currentY, scale: currentScale, origin: .smart))
             let release = min(end + config.easeSeconds, duration)
             if release > end {
                 keys.append(
                     StudioZoomKey(
-                        time: release, centerX: centerX, centerY: centerY, scale: 1, origin: .smart))
+                        time: release, centerX: currentX, centerY: currentY, scale: 1, origin: .smart))
             }
         }
         return keys.sorted { $0.time < $1.time }

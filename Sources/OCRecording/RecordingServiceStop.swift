@@ -48,18 +48,25 @@ extension RecordingService {
             throw OCError(code: .recordingCancelled, details: ["stage": "verify"])
         }
         logTruncationIfAny()
-        var bundleURL: URL?
-        if config.retainSources {
-            bundleURL = try await commitRetainedBundle(staging: staging)
-        }
         let flattenedStaged = try await renderFlattenedOutput(
             staging: staging, progress: progress, isCancelled: isCancelled)
-        let info = try await probeFlattened(url: flattenedStaged, manifest: manifest)
-        if !config.retainSources {
-            await cleanupStaging()
-        } else {
-            try? FileManager.default.removeItem(at: staging)
+        let info: MovieInfo
+        do {
+            info = try await probeFlattened(url: flattenedStaged, manifest: manifest)
+        } catch {
+            try? FileManager.default.removeItem(at: flattenedStaged)
+            throw error
         }
+        var bundleURL: URL?
+        if config.retainSources {
+            do {
+                bundleURL = try await commitRetainedBundle(staging: staging)
+            } catch {
+                try? FileManager.default.removeItem(at: flattenedStaged)
+                throw error
+            }
+        }
+        await cleanupStaging()
         try machine.finish()
         callbacks.onPhase?(machine.phase)
         let finished = await makeFinishedRecording(
@@ -170,13 +177,10 @@ extension RecordingService {
     /// frames), not from configuration alone.
     func probeFlattened(url: URL, manifest: SourceBundleManifest) async throws -> MovieInfo {
         if config.flavor == .gif {
-            let decoded = try GIFDecoder.decode(url: url)
-            let bytes =
-                (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]
-                    as? Int) ?? 0
+            let metrics = try GIFStreamMetadata.probe(url: url)
             return MovieInfo(
-                durationSeconds: decoded.duration, byteCount: bytes,
-                pixelWidth: decoded.width, pixelHeight: decoded.height)
+                durationSeconds: metrics.duration, byteCount: metrics.byteCount,
+                pixelWidth: metrics.width, pixelHeight: metrics.height)
         }
         var probed = try await MovieProbe.probe(url: url)
         probed.hasMicAudio = manifest.hasMicTrack

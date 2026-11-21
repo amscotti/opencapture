@@ -7,41 +7,71 @@ import OCRecording
 /// erasure. Deterministic: same events and strength, same output.
 /// Strength 0 returns the input untouched.
 public enum CursorSmoothing {
-    /// Maximum half-window in samples at full strength.
-    public static let maxHalfWindow = 8
+    /// Maximum smoothing standard deviation (seconds) at full strength.
+    public static let maxSigmaSeconds = 0.12
+    /// Maximum inter-sample gap (seconds) kept inside one smoothing segment.
+    public static let segmentBreakGapSeconds = 0.5
 
-    /// Returns cursor events with smoothed positions. Non-cursor
-    /// events pass through unchanged in their original positions.
+    /// Returns cursor events with timestamp-weighted smoothed positions
+    /// inside contiguous movement segments. Non-cursor events pass through
+    /// unchanged in their original positions.
     public static func smooth(events: [JournalEvent], strength: Double) -> [JournalEvent] {
         let clamped = min(max(strength, 0), 1)
         guard clamped > 0 else {
             return events
         }
-        let halfWindow = max(Int((clamped * Double(maxHalfWindow)).rounded()), 1)
-        let sigma = Double(halfWindow) / 2
-        var weights: [Double] = []
-        var weightSum = 0.0
-        for offset in -halfWindow...halfWindow {
-            let weight = exp(-Double(offset * offset) / (2 * sigma * sigma))
-            weights.append(weight)
-            weightSum += weight
-        }
-        weights = weights.map { $0 / weightSum }
+        let sigma = clamped * maxSigmaSeconds
         let cursorIndices = events.indices.filter { events[$0].kind == .cursor && events[$0].x != nil }
         var result = events
         for (position, index) in cursorIndices.enumerated() {
-            var totalX = 0.0
-            var totalY = 0.0
-            for offset in -halfWindow...halfWindow {
-                let neighbor = cursorIndices[min(max(position + offset, 0), cursorIndices.count - 1)]
-                let weight = weights[offset + halfWindow]
-                totalX += (events[neighbor].x ?? 0) * weight
-                totalY += (events[neighbor].y ?? 0) * weight
-            }
-            result[index].x = totalX
-            result[index].y = totalY
+            let center = events[index]
+            let neighborhood = SmoothNeighborhood(
+                center: center, cursorIndices: cursorIndices, events: events, sigma: sigma)
+            var sum = WeightedSum(sumX: center.x ?? 0, sumY: center.y ?? 0, weight: 1.0)
+            accumulateDirection(direction: -1, startPosition: position - 1, context: neighborhood, sum: &sum)
+            accumulateDirection(direction: 1, startPosition: position + 1, context: neighborhood, sum: &sum)
+            result[index].x = sum.sumX / sum.weight
+            result[index].y = sum.sumY / sum.weight
         }
         return result
+    }
+
+    private struct SmoothNeighborhood {
+        let center: JournalEvent
+        let cursorIndices: [Int]
+        let events: [JournalEvent]
+        let sigma: Double
+    }
+
+    private struct WeightedSum {
+        var sumX: Double
+        var sumY: Double
+        var weight: Double
+    }
+
+    private static func accumulateDirection(
+        direction: Int, startPosition: Int, context: SmoothNeighborhood, sum: inout WeightedSum
+    ) {
+        let maxWindow = context.sigma * 3
+        let twoSigmaSq = 2 * context.sigma * context.sigma
+        var pos = startPosition
+        var prevTime = context.center.outputTime
+        while pos >= 0, pos < context.cursorIndices.count {
+            let neighbor = context.events[context.cursorIndices[pos]]
+            if abs(neighbor.outputTime - prevTime) > segmentBreakGapSeconds {
+                break
+            }
+            let deltaTime = abs(neighbor.outputTime - context.center.outputTime)
+            if deltaTime > maxWindow {
+                break
+            }
+            let weight = exp(-(deltaTime * deltaTime) / twoSigmaSq)
+            sum.sumX += (neighbor.x ?? 0) * weight
+            sum.sumY += (neighbor.y ?? 0) * weight
+            sum.weight += weight
+            prevTime = neighbor.outputTime
+            pos += direction
+        }
     }
 
     /// Smoothed cursor position at `time` from raw samples. Used by

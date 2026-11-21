@@ -182,11 +182,17 @@ public enum PixelBufferConvert {
             provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
-    public static func toPixelBuffer(_ image: CGImage) -> CVPixelBuffer? {
+    public static func toPixelBuffer(_ image: CGImage, pool: CVPixelBufferPool? = nil) -> CVPixelBuffer? {
         var buffer: CVPixelBuffer?
-        let status = CVPixelBufferCreate(
-            kCFAllocatorDefault, image.width, image.height,
-            kCVPixelFormatType_32BGRA, nil, &buffer)
+        let status: CVReturn
+        if let pool {
+            status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
+        } else {
+            let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+            status = CVPixelBufferCreate(
+                kCFAllocatorDefault, image.width, image.height,
+                kCVPixelFormatType_32BGRA, attributes, &buffer)
+        }
         guard status == kCVReturnSuccess, let buffer else {
             return nil
         }

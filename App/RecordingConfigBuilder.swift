@@ -113,7 +113,8 @@ enum RecordingRunBuilder {
             camera: selection.cameraEnabled ? CameraSourceConfig(deviceUID: selection.cameraUID) : nil,
             cursor: selection.cursorMode,
             clicks: selection.clickEnabled ? selection.clickStyle : nil,
-            keys: selection.keyDisplayEnabled ? KeyCaptureConfig(mode: selection.keyDisplayMode) : nil,
+            keys: selection.keyDisplayEnabled
+                ? KeyCaptureConfig(mode: selection.keyDisplayMode, theme: selection.keyDisplayTheme) : nil,
             flavor: silent ? .gif : .mp4,
             gifSlider: selection.gifQuality,
             retainSources: retention.retainSources)
@@ -125,51 +126,82 @@ enum RecordingRunBuilder {
     static func streamRequest(
         target: RecordingTarget,
         preset: RecordingQualityPreset,
+        retinaDownscale: Bool = false,
         windowFrameQuartz: CGRect?,
         environment: StreamRequestEnvironment
     ) -> ScreenStreamRequest? {
         switch target {
         case .area(let rect, let displayID):
-            guard let display = environment.snapshots.first(where: { $0.displayID == displayID }) else {
-                return nil
-            }
-            let quartz = OCGeometry.appKitToQuartz(rect, mainHeightPoints: environment.mainHeightPoints)
-            let displayOrigin = displayQuartzOrigin(display.frame, mainHeightPoints: environment.mainHeightPoints)
-            let local = quartz.offsetBy(dx: -displayOrigin.x, dy: -displayOrigin.y)
-            let scale = display.scale
-            return ScreenStreamRequest(
-                displayID: displayID,
-                sourceRectPoints: local,
-                pixelWidth: max(Int((rect.width * scale).rounded()), 16),
-                pixelHeight: max(Int((rect.height * scale).rounded()), 16),
-                frameRate: preset.frameRate,
-                capturesAudio: environment.capturesAudio,
-                excludingWindowIDs: environment.excludingWindowIDs)
+            return areaStreamRequest(
+                rect: rect, displayID: displayID, preset: preset,
+                retinaDownscale: retinaDownscale, environment: environment)
         case .window(let windowID):
-            guard let frame = windowFrameQuartz else {
-                return nil
-            }
-            let center = CGPoint(x: frame.midX, y: environment.mainHeightPoints - frame.midY)
-            let scale = displayContaining(center, snapshots: environment.snapshots)?.scale ?? 2
-            return ScreenStreamRequest(
-                windowID: windowID,
-                pixelWidth: max(Int((frame.width * scale).rounded()), 16),
-                pixelHeight: max(Int((frame.height * scale).rounded()), 16),
-                frameRate: preset.frameRate,
-                capturesAudio: environment.capturesAudio)
+            return windowStreamRequest(
+                windowID: windowID, preset: preset, retinaDownscale: retinaDownscale,
+                windowFrameQuartz: windowFrameQuartz, environment: environment)
         case .display(let displayID):
-            guard let display = environment.snapshots.first(where: { $0.displayID == displayID }) else {
-                return nil
-            }
-            let scale = display.scale
-            return ScreenStreamRequest(
-                displayID: displayID,
-                pixelWidth: max(Int((display.frame.width * scale).rounded()), 16),
-                pixelHeight: max(Int((display.frame.height * scale).rounded()), 16),
-                frameRate: preset.frameRate,
-                capturesAudio: environment.capturesAudio,
-                excludingWindowIDs: environment.excludingWindowIDs)
+            return displayStreamRequest(
+                displayID: displayID, preset: preset, retinaDownscale: retinaDownscale,
+                environment: environment)
         }
+    }
+
+    private static func areaStreamRequest(
+        rect: CGRect, displayID: UInt32, preset: RecordingQualityPreset,
+        retinaDownscale: Bool, environment: StreamRequestEnvironment
+    ) -> ScreenStreamRequest? {
+        guard let display = environment.snapshots.first(where: { $0.displayID == displayID }) else {
+            return nil
+        }
+        let quartz = OCGeometry.appKitToQuartz(rect, mainHeightPoints: environment.mainHeightPoints)
+        let displayOrigin = displayQuartzOrigin(display.frame, mainHeightPoints: environment.mainHeightPoints)
+        let local = quartz.offsetBy(dx: -displayOrigin.x, dy: -displayOrigin.y)
+        let scale = display.scale
+        let sized = OutputSizer.outputSize(
+            sourceWidth: max(Int((rect.width * scale).rounded()), 16),
+            sourceHeight: max(Int((rect.height * scale).rounded()), 16),
+            preset: preset, retinaDownscale: retinaDownscale)
+        return ScreenStreamRequest(
+            displayID: displayID, sourceRectPoints: local,
+            pixelWidth: sized.width, pixelHeight: sized.height,
+            frameRate: preset.frameRate, capturesAudio: environment.capturesAudio,
+            excludingWindowIDs: environment.excludingWindowIDs)
+    }
+
+    private static func windowStreamRequest(
+        windowID: UInt32, preset: RecordingQualityPreset, retinaDownscale: Bool,
+        windowFrameQuartz: CGRect?, environment: StreamRequestEnvironment
+    ) -> ScreenStreamRequest? {
+        guard let frame = windowFrameQuartz else {
+            return nil
+        }
+        let center = CGPoint(x: frame.midX, y: environment.mainHeightPoints - frame.midY)
+        let scale = displayContaining(center, snapshots: environment.snapshots)?.scale ?? 2
+        let sized = OutputSizer.outputSize(
+            sourceWidth: max(Int((frame.width * scale).rounded()), 16),
+            sourceHeight: max(Int((frame.height * scale).rounded()), 16),
+            preset: preset, retinaDownscale: retinaDownscale)
+        return ScreenStreamRequest(
+            windowID: windowID, pixelWidth: sized.width, pixelHeight: sized.height,
+            frameRate: preset.frameRate, capturesAudio: environment.capturesAudio)
+    }
+
+    private static func displayStreamRequest(
+        displayID: UInt32, preset: RecordingQualityPreset,
+        retinaDownscale: Bool, environment: StreamRequestEnvironment
+    ) -> ScreenStreamRequest? {
+        guard let display = environment.snapshots.first(where: { $0.displayID == displayID }) else {
+            return nil
+        }
+        let scale = display.scale
+        let sized = OutputSizer.outputSize(
+            sourceWidth: max(Int((display.frame.width * scale).rounded()), 16),
+            sourceHeight: max(Int((display.frame.height * scale).rounded()), 16),
+            preset: preset, retinaDownscale: retinaDownscale)
+        return ScreenStreamRequest(
+            displayID: displayID, pixelWidth: sized.width, pixelHeight: sized.height,
+            frameRate: preset.frameRate, capturesAudio: environment.capturesAudio,
+            excludingWindowIDs: environment.excludingWindowIDs)
     }
 
     /// Builds output geometry for event mapping: desktop origin in

@@ -84,13 +84,18 @@ public enum StudioStore {
         let journal = try SourceBundleReader.loadJournal(bundleURL: bundleURL)
         let files = try await stageBundle(bundleURL: bundleURL, manifest: manifest, packageURL: packageURL)
         let camera = EventJournal(document: journal).camera(at: manifest.outputDuration)
+        let screenDuration =
+            manifest.screenStartOutput > 0 && manifest.outputDuration > manifest.screenStartOutput
+            ? manifest.outputDuration - manifest.screenStartOutput
+            : manifest.outputDuration
         let source = StudioSource(
             kind: .bundle, files: files,
             width: manifest.outputWidth, height: manifest.outputHeight,
-            duration: manifest.outputDuration, frameRate: Double(manifest.frameRate.rawValue))
+            duration: screenDuration, frameRate: Double(manifest.frameRate.rawValue),
+            screenStartOutput: manifest.screenStartOutput)
         let document = StudioProjectDocument(
             source: source,
-            segments: [StudioSegment(sourceStart: 0, sourceEnd: manifest.outputDuration)],
+            segments: [StudioSegment(sourceStart: 0, sourceEnd: screenDuration)],
             camera: manifest.hasCameraTrack ? (camera ?? CameraEditDecision()) : nil)
         return try write(document: document, packageURL: packageURL)
     }
@@ -239,9 +244,13 @@ public enum StudioStore {
         files.screen = try copyTrack(
             bundleURL: bundleURL, name: SourceBundleLayout.screenTrack, sources: sources, required: true)
         if manifest.hasMicTrack {
+            let segmentNames =
+                manifest.micSegments.isEmpty
+                ? [SourceBundleLayout.micTrack(segment: 0)]
+                : manifest.micSegments
             var names: [String] = []
             var starts: [Double] = []
-            for (index, segment) in manifest.micSegments.enumerated() {
+            for (index, segment) in segmentNames.enumerated() {
                 let copied = try copyTrack(bundleURL: bundleURL, name: segment, sources: sources, required: false)
                 if !copied.isEmpty {
                     names.append(copied)
