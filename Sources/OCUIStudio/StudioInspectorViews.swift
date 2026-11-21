@@ -289,10 +289,11 @@ struct CameraInspector: View {
                 mutateCamera(label: StudioStrings.cameraSize, coalesceKey: "camera-size") { camera in
                     let centerX = camera.rect.x + camera.rect.width / 2
                     let centerY = camera.rect.y + camera.rect.height / 2
+                    let height = cameraNormalizedHeight(width: width, shape: camera.shape)
                     camera.rect.width = width
-                    camera.rect.height = width
-                    camera.rect.x = min(max(centerX - width / 2, 0), 1 - width)
-                    camera.rect.y = min(max(centerY - width / 2, 0), 1 - width)
+                    camera.rect.height = height
+                    camera.rect.x = clampAxis(center: centerX, length: width)
+                    camera.rect.y = clampAxis(center: centerY, length: height)
                 }
             })
     }
@@ -302,7 +303,15 @@ struct CameraInspector: View {
             StudioStrings.cameraShape,
             selection: Binding(
                 get: { model.document.camera?.shape ?? .circle },
-                set: { shape in mutateCamera(label: StudioStrings.cameraShape) { $0.shape = shape } })
+                set: { shape in
+                    mutateCamera(label: StudioStrings.cameraShape) { camera in
+                        camera.shape = shape
+                        let centerY = camera.rect.y + camera.rect.height / 2
+                        let height = cameraNormalizedHeight(width: camera.rect.width, shape: shape)
+                        camera.rect.height = height
+                        camera.rect.y = clampAxis(center: centerY, length: height)
+                    }
+                })
         ) {
             Text(StudioStrings.shapeCircle).tag(CameraBubbleShape.circle)
             Text(StudioStrings.shapeSquare).tag(CameraBubbleShape.square)
@@ -310,84 +319,14 @@ struct CameraInspector: View {
         }
         .pickerStyle(.segmented)
     }
-}
 
-// MARK: - Background
-
-struct BackgroundInspector: View {
-    @Bindable var model: StudioDocumentModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingM) {
-            StudioToggleRow(title: StudioStrings.backgroundNone, isOn: backgroundNone)
-            if model.document.background.style != nil {
-                StudioSliderRow(title: StudioStrings.backgroundPadding, value: stylePadding, range: 0...160)
-                StudioSliderRow(
-                    title: StudioStrings.backgroundCornerRadius, value: styleRadius, range: 0...48)
-                StudioSliderRow(title: StudioStrings.backgroundShadow, value: styleShadow, range: 0...1)
-            }
-        }
+    private func clampAxis(center: Double, length: Double) -> Double {
+        min(max(center - length / 2, 0), max(1 - length, 0))
     }
 
-    private var backgroundNone: Binding<Bool> {
-        Binding(
-            get: { model.document.background.style == nil },
-            set: {
-                model.set(
-                    \.background.style, to: $0 ? nil : StudioBackgroundInspector.defaultStyle(),
-                    label: StudioStrings.backgroundNone)
-            })
-    }
-
-    private var stylePadding: Binding<Double> {
-        Binding(
-            get: { model.document.background.style?.padding ?? 48 },
-            set: { padding in
-                var style = model.document.background.style ?? StudioBackgroundInspector.defaultStyle()
-                style.padding = padding
-                model.set(
-                    \.background.style, to: style, label: StudioStrings.backgroundPadding,
-                    coalesceKey: "bg-padding")
-            })
-    }
-
-    private var styleRadius: Binding<Double> {
-        Binding(
-            get: { model.document.background.style?.contentCornerRadius ?? 12 },
-            set: { radius in
-                var style = model.document.background.style ?? StudioBackgroundInspector.defaultStyle()
-                style.contentCornerRadius = radius
-                model.set(
-                    \.background.style, to: style, label: StudioStrings.backgroundCornerRadius,
-                    coalesceKey: "bg-radius")
-            })
-    }
-
-    private var styleShadow: Binding<Double> {
-        Binding(
-            get: { model.document.background.style?.shadowOpacity ?? 0.35 },
-            set: { opacity in
-                var style = model.document.background.style ?? StudioBackgroundInspector.defaultStyle()
-                style.shadowOpacity = opacity
-                model.set(
-                    \.background.style, to: style, label: StudioStrings.backgroundShadow,
-                    coalesceKey: "bg-shadow")
-            })
-    }
-}
-
-enum StudioBackgroundInspector {
-    /// Default Studio background: a library gradient framing.
-    /// (Qualified: SwiftUI declares its own `BackgroundStyle`.)
-    static func defaultStyle() -> OCBackground.BackgroundStyle {
-        OCBackground.BackgroundStyle(
-            fill: .library(designID: "linear-dusk"),
-            padding: 48,
-            alignment: .center,
-            aspect: .content,
-            contentCornerRadius: 12,
-            shadowRadius: 40,
-            shadowOpacity: 0.35,
-            shadowOffsetY: 12)
+    private func cameraNormalizedHeight(width: Double, shape: CameraBubbleShape) -> Double {
+        let sourceAspect = Double(model.document.source.width) / Double(max(model.document.source.height, 1))
+        let bubbleAspect = shape == .rectangle ? (16.0 / 9.0) : 1.0
+        return min(max(width * sourceAspect / bubbleAspect, 0.01), 1.0)
     }
 }

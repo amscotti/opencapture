@@ -312,4 +312,80 @@ extension RecordingServiceTests {
             #expect(abs(first - 0.3) < 0.12)
         }
     }
+
+    @Test func onKeyChordRespectsModeAndPause() async throws {
+        let actorChords = ChordCollector()
+        let config = RecordingConfig(
+            target: .display(displayID: 1),
+            keys: KeyCaptureConfig(mode: .modifiersOnly, theme: .light),
+            retainSources: false)
+        let harness = makeHarness(
+            config: config, withEvents: true,
+            callbacks: RecordingCallbacks(onKeyChord: { label in
+                Task { await actorChords.append(label) }
+            }))
+        defer { cleanup(harness) }
+        try await harness.service.start()
+        let startHost = RecordingClock.now()
+        harness.events?.emit(ObservedInputEvent(hostTime: startHost + 0.05, kind: .key(label: "a", isShortcut: false)))
+        harness.events?.emit(ObservedInputEvent(hostTime: startHost + 0.10, kind: .key(label: "⌘S", isShortcut: true)))
+        try? await Task.sleep(for: .milliseconds(100))
+        await harness.service.pause()
+        harness.events?.emit(
+            ObservedInputEvent(hostTime: RecordingClock.now() + 0.02, kind: .key(label: "⌘P", isShortcut: true)))
+        try? await Task.sleep(for: .milliseconds(100))
+        await harness.service.discard()
+        let recorded = await actorChords.labels
+        #expect(recorded == ["⌘S"])
+    }
+
+    @Test func discardCancelsCountdownQuickly() async throws {
+        let harness = makeHarness(config: RecordingConfig(target: .display(displayID: 1), retainSources: false))
+        defer { cleanup(harness) }
+        let service = RecordingService(
+            config: RecordingConfig(target: .display(displayID: 1), retainSources: false),
+            geometry: OutputGeometry(
+                sourceWidth: 320, sourceHeight: 240, desktopOriginX: 0, desktopOriginY: 0, pixelsPerPoint: 1),
+            countdownSeconds: 10,
+            screen: harness.screen,
+            stagingRoot: harness.stagingRoot,
+            retainedRoot: harness.retainedRoot)
+        let startTask = Task {
+            try await service.start()
+        }
+        try? await Task.sleep(for: .milliseconds(80))
+        let discardBegin = RecordingClock.now()
+        await service.discard()
+        let elapsed = RecordingClock.now() - discardBegin
+        _ = try? await startTask.value
+        #expect(elapsed < 1.0)
+        #expect(await service.phase == .idle)
+    }
+
+    @Test func gifExportIncludesFrameZeroAndTrailingDuration() async throws {
+        try await EncoderGate.run {
+            let config = RecordingConfig(
+                target: .display(displayID: 1), flavor: .gif, gifSlider: 0, retainSources: false)
+            let harness = makeHarness(config: config)
+            defer { cleanup(harness) }
+            try await harness.service.start()
+            let now = RecordingClock.now()
+            // With gifSlider = 0 (frameInterval = 6), emitting 6 frames (indices 0..5)
+            // must still include frame 0 rather than discarding all frames or skipping frame 0.
+            harness.screen.emit(count: 6, firstHost: now, step: 0.1)
+            try? await Task.sleep(for: .milliseconds(400))
+            let finished = try await harness.service.stop()
+            let decoded = try GIFDecoder.decode(url: finished.flattenedStagedURL)
+            #expect(decoded.frames.count == 1)
+            #expect(decoded.duration >= 0.4)
+        }
+    }
+}
+
+private actor ChordCollector {
+    var labels: [String] = []
+
+    func append(_ label: String) {
+        labels.append(label)
+    }
 }

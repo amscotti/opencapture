@@ -61,9 +61,11 @@ public struct CameraSourceConfig: Sendable, Hashable, Equatable, Codable {
 /// record keys.
 public struct KeyCaptureConfig: Sendable, Hashable, Equatable, Codable {
     public var mode: KeyDisplayMode
+    public var theme: KeyDisplayTheme
 
-    public init(mode: KeyDisplayMode = .modifiersOnly) {
+    public init(mode: KeyDisplayMode = .modifiersOnly, theme: KeyDisplayTheme = .dark) {
         self.mode = mode
+        self.theme = theme
     }
 }
 

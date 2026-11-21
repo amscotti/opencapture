@@ -177,4 +177,21 @@ import Testing
             #expect(error.code == .projectCorrupt)
         }
     }
+
+    @Test func screenStartOutputDecodesZeroDefaultAndRoundTrips() throws {
+        let legacyJSON =
+            #"{"kind":"bundle","files":{"screen":"screen.mp4"},"width":100,"height":100,"duration":5,"frameRate":30}"#
+        let legacy = try JSONDecoder().decode(StudioSource.self, from: Data(legacyJSON.utf8))
+        #expect(legacy.screenStartOutput == 0)
+
+        var doc = document()
+        doc.source.screenStartOutput = 0.42
+        let root = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let package = root.appendingPathComponent("offset.ocproj", isDirectory: true)
+        try stageSources(packageURL: package)
+        _ = try StudioStore.save(document: doc, packageURL: package, appVersion: "0.1.0")
+        let reopened = try StudioStore.open(packageURL: package)
+        #expect(abs(reopened.document.source.screenStartOutput - 0.42) < 0.000_001)
+    }
 }

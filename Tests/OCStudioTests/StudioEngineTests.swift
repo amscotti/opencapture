@@ -79,6 +79,15 @@ import Testing
         #expect(list[0].sourceEnd == 7)
         #expect(list[1].sourceStart == 7)
     }
+
+    @Test func trimEnforcesMinimumAndMaximumDuration() {
+        let seg = StudioSegment(sourceStart: 2, sourceEnd: 6)
+        let floored = StudioTimeMap.trim([seg], id: seg.id, edge: .start, to: 10, minDuration: 0.5, maxDuration: 8)
+        #expect(floored?.count == 1)
+        #expect(abs((floored?[0].duration ?? 0) - 0.5) < 0.000_001)
+        let capped = StudioTimeMap.trim([seg], id: seg.id, edge: .end, to: 99, minDuration: 0.5, maxDuration: 8)
+        #expect(capped?[0].sourceEnd == 8)
+    }
 }
 
 // MARK: - Smart zoom
@@ -101,6 +110,17 @@ import Testing
         // Click at (400, 300) on 800×600 normalizes to center.
         #expect(keys.contains { abs($0.centerX - 0.5) < 0.001 && abs($0.centerY - 0.5) < 0.001 && $0.scale > 1 })
         #expect(keys.allSatisfy { $0.origin == .smart })
+    }
+
+    @Test func mergedSeparatedClicksEmitIntermediatePanKeys() {
+        let events = [
+            JournalEvent(kind: .click, outputTime: 2.0, x: 100, y: 100, button: 1, clickCount: 1),
+            JournalEvent(kind: .click, outputTime: 3.5, x: 700, y: 500, button: 1, clickCount: 1),
+        ]
+        let keys = SmartZoomGenerator.generate(
+            events: events, duration: 8, sourceWidth: 800, sourceHeight: 600)
+        #expect(keys.contains { abs($0.centerX - (100.0 / 800.0)) < 0.01 && $0.scale > 1 })
+        #expect(keys.contains { abs($0.centerX - (700.0 / 800.0)) < 0.01 && $0.scale > 1 })
     }
 
     @Test func generationIsDeterministic() {
@@ -189,6 +209,16 @@ import Testing
         let smooth = CursorSmoothing.position(at: 0.1, samples: samples, strength: 1)
         #expect((smooth?.pointX ?? 100) < 100)
         #expect(CursorSmoothing.position(at: -1, samples: samples, strength: 0) == nil)
+    }
+
+    @Test func smoothingStopsAtLargeTemporalGaps() {
+        let events = [
+            JournalEvent(kind: .cursor, outputTime: 0, x: 0, y: 0),
+            JournalEvent(kind: .cursor, outputTime: 2.0, x: 500, y: 0),
+        ]
+        let smoothed = CursorSmoothing.smooth(events: events, strength: 1)
+        #expect(abs((smoothed[0].x ?? -1) - 0) < 0.001)
+        #expect(abs((smoothed[1].x ?? -1) - 500) < 0.001)
     }
 }
 

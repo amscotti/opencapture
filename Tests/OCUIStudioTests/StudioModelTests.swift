@@ -271,6 +271,28 @@ private func testModel() -> StudioDocumentModel {
         #expect(!model.isDirty)
     }
 
+    @Test @MainActor func saveReturnsFalseAndKeepsDirtyOnThrow() {
+        let model = testModel()
+        model.set(\.cursor.scale, to: 2, label: "cursor")
+        model.onSave = { _ in throw OCError(code: .projectCorrupt) }
+        #expect(model.save() == false)
+        #expect(model.isDirty)
+        #expect(model.presentedError != nil)
+        model.onSave = { _ in }
+        #expect(model.save() == true)
+        #expect(!model.isDirty)
+    }
+
+    @Test @MainActor func trimSegmentClampsToSourceDurationAndFrameMinimum() {
+        let model = testModel()
+        let seg = model.segments[0]
+        model.trimSegment(id: seg.id, edge: .end, to: 999, coalesceKey: "clamp-max")
+        #expect(model.segments[0].sourceEnd == model.document.source.duration)
+        model.trimSegment(id: seg.id, edge: .start, to: 10, coalesceKey: "clamp-min")
+        #expect(model.segments.count == 1)
+        #expect(model.segments[0].duration >= model.frameInterval - 0.000_001)
+    }
+
     @Test @MainActor func trimUndoStepIsLabeledTrim() {
         let model = testModel()
         let first = model.segments[0]

@@ -164,4 +164,25 @@ import Testing
             #expect(info.pixelHeight > 240)
         }
     }
+
+    @Test func oversizedPaddedBackgroundRejectsBeforeEncoder() async throws {
+        try await EncoderGate.run {
+            let movie = try await syntheticMovie()
+            defer { try? FileManager.default.removeItem(at: movie) }
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("studio-oversized-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let package = root.appendingPathComponent("oversized.ocproj", isDirectory: true)
+            let loaded = try await StudioStore.createFromImport(movieURL: movie, packageURL: package)
+            var doc = loaded.document
+            doc.background = StudioBackgroundDecisions(
+                style: BackgroundStyle(fill: .color(red: 0, green: 0, blue: 0, alpha: 1), padding: 2000))
+            let revision = try StudioExportRevision.capture(document: doc, packageURL: package)
+            let out = root.appendingPathComponent("too-big.mp4")
+            await #expect(throws: OCError.self) {
+                try await StudioRenderer.export(revision: revision, preset: .sourceSize, outputURL: out)
+            }
+        }
+    }
 }

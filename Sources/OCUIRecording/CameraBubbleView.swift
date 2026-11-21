@@ -19,28 +19,36 @@ public struct CameraBubbleView: View {
 
     public var body: some View {
         GeometryReader { _ in
-            bubble
+            bubbleContent
                 .frame(width: model.size, height: bubbleHeight)
-                .scaleEffect(x: model.mirrored ? -1 : 1, y: 1)
-                .gesture(
-                    DragGesture(coordinateSpace: .global)
-                        .onChanged { value in
-                            let delta = CGVector(
-                                dx: value.translation.width - previousTranslation.width,
-                                dy: value.translation.height - previousTranslation.height)
-                            previousTranslation = value.translation
-                            model.drag(by: delta)
-                        }
-                        .onEnded { _ in
-                            previousTranslation = .zero
-                        }
-                )
                 .overlay(alignment: .topTrailing) { fullscreenButton }
         }
         .frame(width: model.size, height: bubbleHeight)
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(OCRecordingStrings.bubbleLabel)
+    }
+
+    @ViewBuilder
+    private var bubbleContent: some View {
+        let rendered = bubble.scaleEffect(x: model.mirrored ? -1 : 1, y: 1)
+        if model.usesHostWindowDrag {
+            rendered
+        } else {
+            rendered.gesture(
+                DragGesture(coordinateSpace: .global)
+                    .onChanged { value in
+                        let delta = CGVector(
+                            dx: value.translation.width - previousTranslation.width,
+                            dy: value.translation.height - previousTranslation.height)
+                        previousTranslation = value.translation
+                        model.drag(by: delta)
+                    }
+                    .onEnded { _ in
+                        previousTranslation = .zero
+                    }
+            )
+        }
     }
 
     private var bubbleHeight: Double {

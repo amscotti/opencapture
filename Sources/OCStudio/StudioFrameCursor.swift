@@ -7,26 +7,40 @@ import OCCore
 import OCRecording
 
 /// Sequential decoded-frame cursor over one video track. Frames
-/// advance monotonically; the cursor holds the latest frame at or
-/// before the requested time.
+/// advance monotonically; the cursor retains the latest `CVPixelBuffer`
+/// at or before the requested time without copying pixels on CPU.
 final class VideoFrameCursor: @unchecked Sendable {
     private let reader: AVAssetReader
     private let output: AVAssetReaderTrackOutput
     private let lock = NSLock()
-    private nonisolated(unsafe) var held: CGImage?
+    private nonisolated(unsafe) var heldBuffer: CVPixelBuffer?
+    private nonisolated(unsafe) var heldImage: CGImage?
     private nonisolated(unsafe) var heldTime: Double = -1
     private nonisolated(unsafe) var nextSample: CMSampleBuffer?
     private nonisolated(unsafe) var nextTime: Double?
 
+    var currentBuffer: CVPixelBuffer? {
+        lock.withLock { heldBuffer }
+    }
+
     var current: CGImage? {
-        lock.withLock { held }
+        lock.withLock {
+            if let heldImage {
+                return heldImage
+            }
+            guard let buffer = heldBuffer, let converted = PixelBufferConvert.toCGImage(buffer) else {
+                return nil
+            }
+            heldImage = converted
+            return converted
+        }
     }
 
     var currentTime: Double {
         lock.withLock { heldTime }
     }
 
-    init(url: URL) async throws {
+    init(url: URL, copyFrames: Bool = false) async throws {
         let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         guard let track = tracks.first else {
@@ -38,7 +52,7 @@ final class VideoFrameCursor: @unchecked Sendable {
             outputSettings: [
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
             ])
-        output.alwaysCopiesSampleData = false
+        output.alwaysCopiesSampleData = copyFrames
         guard reader.canAdd(output) else {
             throw OCError(code: .studioRenderFailed, details: ["reason": "reader-track"])
         }
@@ -73,10 +87,11 @@ final class VideoFrameCursor: @unchecked Sendable {
     }
 
     private func store(sample: CMSampleBuffer?, stamp: Double) {
-        let image = sample.flatMap(CMSampleBufferGetImageBuffer).flatMap(PixelBufferConvert.toCGImage)
+        let buffer = sample.flatMap(CMSampleBufferGetImageBuffer)
         lock.withLock {
-            if let image {
-                held = image
+            if let buffer {
+                heldBuffer = buffer
+                heldImage = nil
                 heldTime = stamp
             }
             nextSample = nil
@@ -107,5 +122,28 @@ struct FrameRing: Sendable {
     /// nothing usable (the caller falls back to the live frame).
     func nearest(atOrBefore time: Double) -> CGImage? {
         entries.last { $0.time <= time + 0.000_001 }?.image
+    }
+}
+
+/// Bounded ring of `CVPixelBuffer` frames for zero-copy GPU temporal blur.
+struct BufferRing: @unchecked Sendable {
+    var capacity: Int
+    private var entries: [(time: Double, buffer: CVPixelBuffer)] = []
+
+    init(capacity: Int) {
+        self.capacity = max(capacity, 1)
+    }
+
+    mutating func insert(time: Double, buffer: CVPixelBuffer) {
+        entries.removeAll { $0.time == time }
+        entries.append((time: time, buffer: buffer))
+        entries.sort { $0.time < $1.time }
+        if entries.count > capacity {
+            entries.removeFirst(entries.count - capacity)
+        }
+    }
+
+    func nearest(atOrBefore time: Double) -> CVPixelBuffer? {
+        entries.last { $0.time <= time + 0.000_001 }?.buffer
     }
 }

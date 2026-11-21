@@ -192,6 +192,11 @@ public enum RecordingReconciler {
         var dispositions: [Disposition] = []
         for url in contents {
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
+            if values?.isDirectory == false, url.lastPathComponent.contains(".flattened."), isStale(url) {
+                try? manager.removeItem(at: url)
+                dispositions.append(.discarded(name: url.lastPathComponent, reason: "stale-flattened"))
+                continue
+            }
             guard values?.isDirectory == true else {
                 continue
             }
@@ -209,6 +214,38 @@ public enum RecordingReconciler {
             dispositions.append(await dispose(url: url, stagingRoot: stagingRoot))
         }
         return dispositions
+    }
+
+    /// Lists recovered staging bundles waiting in `stagingRoot/recovered/`.
+    public static func recoveredBundles(stagingRoot: URL) -> [URL] {
+        let recovered = stagingRoot.appendingPathComponent("recovered", isDirectory: true)
+        let contents =
+            (try? FileManager.default.contentsOfDirectory(
+                at: recovered, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+        return contents.filter { url in
+            (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Commits one recovered bundle from `stagingRoot/recovered/` into
+    /// `retainedRoot` and deletes the recovered staging directory.
+    public static func commitRecoveredBundle(at recoveredURL: URL, retainedRoot: URL) async throws -> URL {
+        try FileManager.default.createDirectory(at: retainedRoot, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        let base = "recording-recovered-\(formatter.string(from: Date()))"
+        var destination = retainedRoot.appendingPathComponent(
+            "\(base).\(SourceBundleLayout.bundleExtension)")
+        var counter = 2
+        while FileManager.default.fileExists(atPath: destination.path) {
+            destination = retainedRoot.appendingPathComponent(
+                "\(base)-\(counter).\(SourceBundleLayout.bundleExtension)")
+            counter += 1
+        }
+        try await RecordingFinalizer.commitBundle(staged: recoveredURL, destination: destination)
+        try? FileManager.default.removeItem(at: recoveredURL)
+        return destination
     }
 
     /// Removes partial-commit temporaries (`*.tmp-<uuid>` siblings of

@@ -28,6 +28,7 @@ final class RecordingRun {
     var timer: Timer?
     var selection: RecordingSetupSelection
     var cameraDecision: CameraEditDecision
+    var savedCameraRect: NormalizedRect?
     var cameraOutputWidth: Int
     var cameraOutputHeight: Int
     /// The recorded target in screen points (camera monitor mapping).
@@ -207,6 +208,7 @@ extension SessionController {
             return
         }
         let selection = model.selection
+        pendingRecordingGIF = false
         dismissRecordingSetup()
         phase = .capturing
         Task {
@@ -218,6 +220,7 @@ extension SessionController {
         guard phase == .recordingSetup else {
             return
         }
+        pendingRecordingGIF = false
         dismissRecordingSetup()
         Task {
             await coordinator.reset()

@@ -321,11 +321,14 @@ private func granted() -> RecordingPermissions {
 
     @Test @MainActor func cancelStopsTicks() {
         let model = RecordingCountdownModel()
+        var cancelled = false
+        model.onCancel = { cancelled = true }
         model.start(seconds: 3)
         model.cancel()
         model.tick()
         #expect(model.isFinished == false)
         #expect(model.isCancelled == true)
+        #expect(cancelled == true)
     }
 
     @Test @MainActor func zeroStartsFinished() {

@@ -98,10 +98,43 @@ extension FlattenedExporter {
         } catch {
             throw OCError(code: .recordingFinalizeFailed, details: ["stage": "mux-insert"])
         }
-        guard
-            let session = AVAssetExportSession(
-                asset: composition, presetName: AVAssetExportPresetHighestQuality)
-        else {
+        let preset = await preferredMuxPreset(for: composition)
+        do {
+            try await runMuxWithPreset(
+                preset, composition: composition, outputURL: outputURL,
+                progress: progress, isCancelled: isCancelled)
+        } catch {
+            if preset == AVAssetExportPresetPassthrough, isCancelled?() != true {
+                try? FileManager.default.removeItem(at: outputURL)
+                try await runMuxWithPreset(
+                    AVAssetExportPresetHighestQuality, composition: composition, outputURL: outputURL,
+                    progress: progress, isCancelled: isCancelled)
+                return
+            }
+            throw error
+        }
+    }
+
+    private static func preferredMuxPreset(for composition: AVAsset) async -> String {
+        let compatible = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            AVAssetExportSession.determineCompatibility(
+                ofExportPreset: AVAssetExportPresetPassthrough,
+                with: composition, outputFileType: .mp4
+            ) { result in
+                continuation.resume(returning: result)
+            }
+        }
+        return compatible ? AVAssetExportPresetPassthrough : AVAssetExportPresetHighestQuality
+    }
+
+    private static func runMuxWithPreset(
+        _ presetName: String,
+        composition: AVAsset,
+        outputURL: URL,
+        progress: (@Sendable (Double) -> Void)?,
+        isCancelled: (@Sendable () -> Bool)?
+    ) async throws {
+        guard let session = AVAssetExportSession(asset: composition, presetName: presetName) else {
             throw OCError(code: .recordingFinalizeFailed, details: ["stage": "mux-session"])
         }
         session.outputURL = outputURL
@@ -114,22 +147,13 @@ extension FlattenedExporter {
         progress: (@Sendable (Double) -> Void)?,
         isCancelled: (@Sendable () -> Bool)?
     ) async throws {
-        // Progress/cancel polling runs in a task loop: Timer-based
-        // polling would need a runloop on the calling thread. The
-        // box carries the non-Sendable session across the boundary.
+        // Progress/cancel polling starts immediately after `exportAsynchronously`
+        // kicks off so `status` is already active and polling cannot return early.
         let boxed = MuxSessionBox(session: session)
-        let poll = Task {
-            while boxed.session.status == .exporting || boxed.session.status == .waiting {
-                progress?(Double(boxed.session.progress))
-                if isCancelled?() == true {
-                    boxed.session.cancelExport()
-                }
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-        }
-        defer { poll.cancel() }
+        let finished = RecordingCancelFlag()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             boxed.session.exportAsynchronously {
+                finished.cancel()
                 switch boxed.session.status {
                 case .completed:
                     progress?(1)
@@ -152,6 +176,18 @@ extension FlattenedExporter {
                 @unknown default:
                     continuation.resume(
                         throwing: OCError(code: .internalInvariant, details: ["stage": "mux-unknown"]))
+                }
+            }
+            Task {
+                while !finished.isCancelled,
+                    boxed.session.status == .exporting || boxed.session.status == .waiting
+                {
+                    progress?(Double(boxed.session.progress))
+                    if isCancelled?() == true {
+                        boxed.session.cancelExport()
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
                 }
             }
         }

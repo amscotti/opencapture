@@ -201,6 +201,8 @@ public final class RecordingCountdownModel {
     /// Fired after every tick (including the final one) with the
     /// new remaining count, so the app can tick audibly.
     public var onTick: ((Int) -> Void)?
+    /// Fired when the user cancels the countdown.
+    public var onCancel: (() -> Void)?
 
     public init() {}
 
@@ -225,7 +227,9 @@ public final class RecordingCountdownModel {
     }
 
     public func cancel() {
+        guard !isCancelled else { return }
         isRunning = false
         isCancelled = true
+        onCancel?()
     }
 }
