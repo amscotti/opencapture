@@ -1,7 +1,8 @@
 # `.ocproj` project format (v1)
 
 Editable annotation and Studio video projects. This spec is normative
-for v1 writers; readers follow ADR-0007. Owner modules:
+for v1 writers; readers preserve unknown fields and refuse unsupported
+newer major versions (see Failure taxonomy and Versioning policy below). Owner modules:
 `OCAnnotation` (`ProjectStore`) for kind `annotation`, `OCStudio`
 (`StudioStore`) for kind `studio`; the shared envelope and layout
 limits live in `OCCore` (`ProjectEnvelope`, `ProjectPackageLayout`).

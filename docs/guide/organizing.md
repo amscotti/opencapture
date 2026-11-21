@@ -2,7 +2,7 @@
 
 ## History
 
-Every capture and import lands in History (menu, or bind Open
+Every capture and import lands in History (menu, or bind Show
 History) while retention is on: 1 day, 1 week, 1 month, or off
 in Settings → History. Off stops recording; it never deletes.
 

@@ -16,6 +16,13 @@ export, history browsing, and settings always work.
   welcome window / Settings → General.
 - If macOS asks you to quit and reopen the app after granting,
   do that — the grant only takes effect on relaunch.
+- Local builds and the 0.9.0 ZIP are ad-hoc signed, so rebuilding
+  or replacing the app changes its code identity (CDHash) and can
+  invalidate an existing Screen Recording grant. If capture stops
+  working after a rebuild or update, remove the previous OpenCapture
+  entry (`-`) in System Settings → Privacy & Security → Screen
+  Recording, approve the new build when prompted, and quit and
+  relaunch OpenCapture.
 - If you revoke it mid-session, every capture entry point
   notices, explains once, and offers to open System Settings.
   Nothing crashes and nothing fails silently.

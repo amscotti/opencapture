@@ -42,7 +42,7 @@ OpenCapture lives in your menu bar and stays out of the way until you need it. C
 
 - Rebindable global hotkeys with conflict diagnostics, a ten-pane Settings app with per-pane reset, `opencapture://` URL commands for launchers and scripts, Services-menu integration, and paginated printing.
 
-Everything above is processing on your Mac. See the [user guide](docs/guide/README.md) for the full tour, including permissions and troubleshooting.
+Everything above runs locally on your Mac. See the [user guide](docs/guide/README.md) for the full tour, including permissions and troubleshooting.
 
 ## What it never does
 
@@ -51,8 +51,8 @@ Cloud uploads, share links, accounts, telemetry, auto-update, and any third-part
 ## Requirements
 
 - An Apple-silicon Mac running macOS 14 or later.
-- The pinned Xcode release listed in [Tools/expected-versions.env](Tools/expected-versions.env).
-- [mise](https://mise.jdx.dev) for the pinned build tools. Tool versions are authoritative in [mise.toml](mise.toml) and that file — this README never duplicates them.
+- Xcode (minimum version in [Tools/expected-versions.env](Tools/expected-versions.env); CI pins the exact release listed there).
+- [mise](https://mise.jdx.dev) for the pinned build tools (`Tools/expected-versions.env` and [mise.toml](mise.toml) are authoritative — this README never duplicates version lists). Homebrew fallback instructions live in the [install guide](docs/guide/install.md#without-mise-homebrew--direct-tools).
 
 ## Build and run
 
@@ -74,8 +74,8 @@ Capture features need the Screen Recording permission. Because development build
 ### Verifying your build
 
 ```sh
-mise run doctor    # validate toolchain, host, deployment target
-mise run verify    # full gate: doctor + lint + plan checks + all test tiers + unsigned build
+mise run doctor    # validate host, Xcode/Swift floor, tools, deployment target (--strict for CI parity)
+mise run verify    # full gate: doctor + lint + T1/T2/T3 tests + unsigned build
 ```
 
 ### Everyday commands
@@ -84,14 +84,23 @@ All tasks are defined in [mise.toml](mise.toml):
 
 | Command | What it does |
 |---|---|
-| `mise run doctor` | Print/validate toolchain versions and host |
-| `mise run verify` | Full gate: doctor + lint + tests + unsigned build |
-| `mise run build-app` | Build Debug, verify signature, print the `.app` path |
-| `mise run test` / `test-golden` / `test-architecture` | Test tiers T1 / T2 / T3 |
+| `mise run doctor` | Validate host, Xcode/Swift floor, tools, deployment target (`Tools/doctor.sh --strict` for exact CI pin) |
+| `mise run bootstrap` | Run `doctor`, install/check tools, and generate `OpenCapture.xcodeproj` |
+| `mise run generate` | Generate `OpenCapture.xcodeproj` from `project.yml` and check scheme discovery |
+| `mise run lint` | Run SwiftLint (`--strict`) and `swift-format lint --strict` |
+| `mise run format` | Format all Swift sources with Apple `swift-format` |
+| `mise run build` | Compile SwiftPM libraries and unsigned Debug app (`-warnings-as-errors`) |
+| `mise run build-app` | Build Debug, verify ad-hoc signature, record `.app` path |
+| `mise run run` | Build Debug `.app` and launch via `open` |
+| `mise run verify` | Full gate: `doctor` + `lint` + T1/T2/T3 tests + unsigned `build` |
+| `mise run test` / `test-golden` / `test-architecture` | Test tiers T1 (unit) / T2 (golden) / T3 (architecture) |
 | `mise run test-ui-smoke` | Native capture/editor/settings/history/Studio regression and layout fixtures |
+| `mise run test-crash-recovery` | T4 crash test: SIGKILL mid-recording and verify next-launch reconciliation |
 | `mise run test-integration` | Bundle-launched real capture/recording checks; requires Screen Recording |
 | `mise run test-coverage` | Library logic/golden coverage summaries, LCOV and local HTML |
+| `mise run test-coverage-report` | Validate coverage accounting rules and report parsing |
 | `mise run test-coverage-ui` | Local App/native workflow coverage from an instrumented bundle |
+| `mise run benchmark` | Run repeatable Release benchmarks (`capture-benchmark`) |
 | `mise run release-build` | Release bundle + package + checksums + toolchain manifest |
 
 Ad-hoc-signed Debug bundles get a new code identity on every rebuild: after

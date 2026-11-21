@@ -1,4 +1,4 @@
-# OpenCapture XcodeGen manifest (ADR-0001).
+# OpenCapture XcodeGen manifest.
 # Generates OpenCapture.xcodeproj; the .xcodeproj itself is never committed.
 # Libraries and tests live in Package.swift; this file owns the app target,
 # its bundle metadata, and the shared scheme.
@@ -16,6 +16,12 @@ configs:
   Debug: debug
   Release: release
 
+settings:
+  base:
+    # Apple-silicon-only v1: keep both the app and OpenCaptureLibs packages
+    # arm64-only so Release builds do not compile unused x86_64 slices.
+    ARCHS: arm64
+
 packages:
   OpenCaptureLibs:
     path: .
@@ -31,9 +37,6 @@ settingGroups:
       SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
       GCC_TREAT_WARNINGS_AS_ERRORS: YES
       MACOSX_DEPLOYMENT_TARGET: "14.0"
-      # Apple-silicon-only v1 (D-03, provisional): thin arm64 bundles so
-      # no untested Intel slice ships. Adding Intel later requires
-      # build/runtime QA and artifact work.
       ARCHS: arm64
       # Ad-hoc local signing until a stable development identity is validated.
       CODE_SIGN_IDENTITY: "-"
@@ -130,6 +133,8 @@ targets:
               - NSFilenamesPboardType
             NSSendTypes:
               - NSFilenamesPboardType
+            NSSendFileTypes:
+              - public.image
           - NSMenuItem:
               default: Pin with OpenCapture
             NSMessage: pinService
@@ -137,6 +142,8 @@ targets:
               - NSFilenamesPboardType
             NSSendTypes:
               - NSFilenamesPboardType
+            NSSendFileTypes:
+              - public.image
           - NSMenuItem:
               default: Annotate Image with OpenCapture
             NSMessage: annotateService

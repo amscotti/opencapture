@@ -8,6 +8,9 @@ counts only — never your captured pixels.
 
 Grant it in System Settings → Privacy & Security → Screen
 Recording, then quit and reopen OpenCapture if macOS asks.
+If you already granted it and just rebuilt from source or
+updated an ad-hoc-signed ZIP, remove the older OpenCapture
+entry (`-`) in that pane, approve the new build, and relaunch.
 File editing and export keep working meanwhile.
 
 ## A hotkey will not bind

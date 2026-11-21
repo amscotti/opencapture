@@ -45,3 +45,4 @@ included:
   - Sources
   - Tests
   - Tools/Benchmark
+  - Tools/generate-app-icon.swift
