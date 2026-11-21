@@ -5,13 +5,14 @@ import SwiftUI
 /// show, activating on open. Never AppKit-state-restorable: content
 /// always reloads from the history store.
 @MainActor
-public final class HistoryWindowController {
+public final class HistoryWindowController: NSObject, NSWindowDelegate {
     private let model: HistoryBrowserModel
     private var window: NSWindow?
     private var didCenter = false
 
     public init(model: HistoryBrowserModel) {
         self.model = model
+        super.init()
     }
 
     public var isVisible: Bool {
@@ -33,6 +34,11 @@ public final class HistoryWindowController {
 
     public func hide() {
         window?.orderOut(nil)
+        model.clearThumbnailCache()
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        model.clearThumbnailCache()
     }
 
     private func ensureWindow() -> NSWindow {
@@ -47,6 +53,7 @@ public final class HistoryWindowController {
         window.title = HistoryStrings.title
         window.isReleasedWhenClosed = false
         window.isRestorable = false
+        window.delegate = self
         window.contentView = NSHostingView(rootView: HistoryBrowserView(model: model))
         self.window = window
         return window

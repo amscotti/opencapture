@@ -1,3 +1,5 @@
+import CoreGraphics
+import CoreText
 import Foundation
 
 /// One authoritative defaults catalog for tool styles. Documents store
@@ -123,6 +125,34 @@ public enum AnnotationDefaults {
         case .semibold: return "Helvetica-Bold"
         case .bold: return "Helvetica-Bold"
         }
+    }
+
+    /// Computes a frame size that fits `text` under `style` and `fontSize`,
+    /// wrapping at `maxWidth` when given.
+    public static func fittedTextSize(
+        for text: String, style: TextStyleID, fontSize: Double,
+        minWidth: Double = 48, minHeight: Double = 28,
+        constrainedToWidth maxWidth: Double? = nil
+    ) -> CGSize {
+        let spec = textSpec(style)
+        let name = fontName(for: style, weight: spec.weight, italic: spec.italic)
+        let size = CGFloat(max(fontSize, 1))
+        let font = CTFontCreateWithName(name as CFString, size, nil)
+        let sample = text.isEmpty ? " " : (text.hasSuffix("\n") ? text + " " : text)
+        let styled = NSAttributedString(
+            string: sample,
+            attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+        let framesetter = CTFramesetterCreateWithAttributedString(styled as CFAttributedString)
+        let constraint = CGSize(
+            width: maxWidth.map { CGFloat(max($0, minWidth)) } ?? CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude)
+        let suggested = CTFramesetterSuggestFrameSizeWithConstraints(
+            framesetter, CFRangeMake(0, 0), nil, constraint, nil)
+        let horizontalPad: CGFloat = style == .marker ? 16 : 10
+        let verticalPad: CGFloat = style == .marker ? 8 : 6
+        return CGSize(
+            width: max(ceil(suggested.width) + horizontalPad, CGFloat(minWidth)),
+            height: max(ceil(suggested.height) + verticalPad, CGFloat(minHeight)))
     }
 
     // MARK: - Counters

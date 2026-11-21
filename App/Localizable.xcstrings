@@ -513,6 +513,16 @@
         }
       }
     },
+    "menu.saveAs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save As…"
+          }
+        }
+      }
+    },
     "menu.selectAll": {
       "localizations": {
         "en": {

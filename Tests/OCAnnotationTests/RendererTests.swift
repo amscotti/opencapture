@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import OCAnnotation
 import TestSupport
 import Testing
@@ -312,6 +313,45 @@ import Testing
             #expect(ObjectTransforms.scale(object, by: 2).id == object.id)
             #expect(ObjectTransforms.shift(object, by: CGVector(dx: 1, dy: 1)).id == object.id)
             #expect(ObjectTransforms.reorient(object, .rotate90CW, in: size).id == object.id)
+        }
+    }
+
+    @Test func nonRGBBaseImagesRenderAndEnforceOpaqueFillRedaction() throws {
+        let graySpace = CGColorSpaceCreateDeviceGray()
+        let cmykSpace = CGColorSpaceCreateDeviceCMYK()
+        let grayBase = try #require(
+            CGContext(
+                data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                space: graySpace, bitmapInfo: CGImageAlphaInfo.none.rawValue
+            )?.makeImage())
+        let cmykBase = try #require(
+            CGContext(
+                data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                space: cmykSpace, bitmapInfo: CGImageAlphaInfo.none.rawValue
+            )?.makeImage())
+        // Indexed-like GIF roundtrip via ImageIO from a 16x16 image.
+        let src = try #require(SyntheticCaptureImage.quadrantCard(width: 64, height: 64))
+        let gifMutable = NSMutableData()
+        let gifDest = try #require(
+            CGImageDestinationCreateWithData(gifMutable, "com.compuserve.gif" as CFString, 1, nil))
+        CGImageDestinationAddImage(gifDest, src, nil)
+        #expect(CGImageDestinationFinalize(gifDest))
+        let gifImage = try #require(AnnotationRaster.image(from: gifMutable as Data))
+
+        for base in [grayBase, cmykBase, gifImage] {
+            var document = AnnotationDocument(baseImage: base)
+            document.objects = [
+                .obscure(
+                    id: UUID(),
+                    object: ObscureObject(
+                        rect: CodableRect(CGRect(x: 16, y: 16, width: 24, height: 24)),
+                        effect: .opaqueFill,
+                        fill: AnnotationColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 0.2)))
+            ]
+            let rendered = try #require(AnnotationRenderer.render(document))
+            let redacted = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 28, pointY: 28))
+            #expect(redacted.alpha == 255)
+            #expect(redacted.red > 200 && redacted.green < 50 && redacted.blue < 50)
         }
     }
 }

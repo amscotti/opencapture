@@ -15,6 +15,18 @@ struct CanvasSurfaceRepresentable: NSViewRepresentable {
     var geometry: CanvasGeometry
     var image: CGImage
 
+    final class Coordinator {
+        var lastObjects: [CanvasAccessibilityObject] = []
+        var lastSelection: Set<UUID> = []
+        var lastGeometry: CanvasGeometry?
+        var lastTool: EditorToolID?
+        var lastEyedropper = false
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeNSView(context: Context) -> EditorCanvasNSView {
         EditorCanvasNSView(
             geometryProvider: { nil },
@@ -24,12 +36,11 @@ struct CanvasSurfaceRepresentable: NSViewRepresentable {
             cursorProvider: { .arrow })
     }
 
-    /// Exposes the live object list to assistive tech: every object
-    /// becomes a labeled child with its selection state, and selection
-    /// changes announce. Runs on the main thread with the model.
-    private func updateAccessibility(_ view: EditorCanvasNSView) {
+    /// Exposes the live object list to assistive tech only when objects,
+    /// selection, or geometry actually changed.
+    private func updateAccessibility(_ view: EditorCanvasNSView, coordinator: Coordinator) {
         let ordered = model.document.renderOrder
-        view.accessibilityObjects = ordered.compactMap { object in
+        let nextObjects: [CanvasAccessibilityObject] = ordered.compactMap { object in
             guard let bounds = object.bounds else {
                 return nil
             }
@@ -39,6 +50,16 @@ struct CanvasSurfaceRepresentable: NSViewRepresentable {
                 ? String(format: EditorStrings.canvasSelected, kind) : kind
             return CanvasAccessibilityObject(id: object.id, label: label, canvasRect: bounds)
         }
+        let geometryChanged = coordinator.lastGeometry != geometry
+        let objectsChanged = coordinator.lastObjects != nextObjects
+        let selectionChanged = coordinator.lastSelection != model.selection
+        guard geometryChanged || objectsChanged || selectionChanged else {
+            return
+        }
+        coordinator.lastObjects = nextObjects
+        coordinator.lastSelection = model.selection
+        coordinator.lastGeometry = geometry
+        view.accessibilityObjects = nextObjects
         view.onAccessibilitySelect = { [weak model] id in
             model?.select(id: id, additive: false)
         }
@@ -51,7 +72,9 @@ struct CanvasSurfaceRepresentable: NSViewRepresentable {
 
     func updateNSView(_ view: EditorCanvasNSView, context: Context) {
         let geometry = geometry
-        view.image = image
+        if view.image !== image {
+            view.image = image
+        }
         view.geometryProvider = { geometry }
         view.onPress = { [weak controller] in controller?.press($0) }
         view.onDrag = { [weak controller] in controller?.drag($0) }
@@ -69,8 +92,12 @@ struct CanvasSurfaceRepresentable: NSViewRepresentable {
             return !model.selection.isEmpty || model.renderedImage != nil
         }
         view.canPaste = { [weak model] in model?.canPasteObjects ?? false }
-        updateAccessibility(view)
-        view.window?.invalidateCursorRects(for: view)
+        updateAccessibility(view, coordinator: context.coordinator)
+        if context.coordinator.lastTool != model.tool || context.coordinator.lastEyedropper != model.eyedropperActive {
+            context.coordinator.lastTool = model.tool
+            context.coordinator.lastEyedropper = model.eyedropperActive
+            view.window?.invalidateCursorRects(for: view)
+        }
     }
 }
 
@@ -219,20 +246,40 @@ struct CanvasOverlaysView: View {
         Group {
             if let editingID = model.editingTextID,
                 let object = model.document.object(id: editingID),
-                case .text(_, let payload) = object
+                case .text(_, var payload) = object
             {
-                let view = geometry.canvasRectToView(payload.frame.cgRect)
-                InlineTextEditorView(
-                    text: $model.editingText,
-                    fontSize: payload.fontSize * geometry.scale,
-                    style: payload.style,
-                    textColor: payload.color.nsColor,
-                    onCommit: {
-                        model.commitText(id: editingID, text: model.editingText)
+                let livePayload = { () -> TextObject in
+                    payload.text = model.editingText
+                    let fitted = model.fittedTextSize(for: payload, minWidth: Double(payload.frame.width))
+                    payload.frame = CodableRect(
+                        x: payload.frame.x, y: payload.frame.y,
+                        width: max(payload.frame.width, Double(fitted.width)),
+                        height: max(payload.frame.height, Double(fitted.height)))
+                    return payload
+                }()
+                let view = geometry.canvasRectToView(livePayload.frame.cgRect)
+                ZStack(alignment: .topLeading) {
+                    if livePayload.style == .marker {
+                        RoundedRectangle(cornerRadius: 8 * geometry.scale)
+                            .fill(Color(white: 0.1))
+                            .frame(
+                                width: max(view.width + 16 * geometry.scale, 40),
+                                height: max(view.height + 8 * geometry.scale, 24)
+                            )
+                            .offset(x: -8 * geometry.scale, y: -4 * geometry.scale)
                     }
-                )
-                .id(editingID)
-                .frame(width: max(view.width, 40), height: max(view.height, 24))
+                    InlineTextEditorView(
+                        text: $model.editingText,
+                        fontSize: livePayload.fontSize * geometry.scale,
+                        style: livePayload.style,
+                        textColor: livePayload.color.nsColor,
+                        onCommit: {
+                            model.commitText(id: editingID, text: model.editingText)
+                        }
+                    )
+                    .id(editingID)
+                    .frame(width: max(view.width, 40), height: max(view.height, 24))
+                }
                 .position(x: view.midX, y: view.midY)
             }
         }

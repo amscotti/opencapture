@@ -126,4 +126,23 @@ enum MaskedFixture {
         try stack.perform(AddObjectCommand(object: AnnotationFixtures.counter(number: 5)), on: &document)
         #expect(document.nextCounterNumber == 6)
     }
+
+    @Test func undoBackToSavedStateRestoresCleanDirtyFlag() throws {
+        var document = try AnnotationFixtures.document()
+        document.markSaved()
+        #expect(!document.isDirty)
+        var stack = CommandStack()
+        try stack.perform(AddObjectCommand(object: AnnotationFixtures.arrow()), on: &document)
+        #expect(document.isDirty)
+        try stack.undo(on: &document)
+        #expect(!document.isDirty)
+        try stack.redo(on: &document)
+        #expect(document.isDirty)
+        // Recovered documents remain dirty even after undo until explicitly saved.
+        try stack.undo(on: &document)
+        document.markRecovered()
+        #expect(document.isDirty)
+        document.markSaved()
+        #expect(!document.isDirty)
+    }
 }

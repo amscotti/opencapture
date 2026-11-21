@@ -1,5 +1,8 @@
+import AppKit
 import OCBackground
+import OCCore
 import OCDesign
+import OCSettings
 import SwiftUI
 
 /// Background Tool panel (§3.4 section 5): design grid, spacing,
@@ -47,16 +50,7 @@ public struct BackgroundPanelView: View {
                     }
                 }
                 .frame(height: OCDesignTokens.Editor.backgroundGalleryHeight)
-                ColorPicker(EditorStrings.backgroundPlainColor, selection: $plainColor)
-                    .onChange(of: plainColor) { _, value in
-                        if let components = value.cgColor?.components, components.count >= 3 {
-                            model.updateBackgroundStyle {
-                                $0.fill = .color(
-                                    red: Double(components[0]), green: Double(components[1]),
-                                    blue: Double(components[2]), alpha: 1)
-                            }
-                        }
-                    }
+                ColorPicker(EditorStrings.backgroundPlainColor, selection: plainColorBinding, supportsOpacity: false)
                 Button(EditorStrings.backgroundCustom) {
                     onCustomImage()
                 }
@@ -72,7 +66,7 @@ public struct BackgroundPanelView: View {
                         Spacer()
                         TextField(
                             EditorStrings.backgroundPadding,
-                            value: paddingBinding,
+                            value: paddingBinding(coalesce: false),
                             format: .number.precision(.fractionLength(0))
                         )
                         .labelsHidden()
@@ -80,8 +74,9 @@ public struct BackgroundPanelView: View {
                         .frame(width: OCDesignTokens.Editor.numericFieldWidth)
                     }
                     Slider(
-                        value: paddingBinding, in: 0...320, step: 1,
-                        label: { Text(EditorStrings.backgroundPadding) }
+                        value: paddingBinding(coalesce: true), in: 0...320, step: 1,
+                        label: { Text(EditorStrings.backgroundPadding) },
+                        onEditingChanged: { model.gestureActive = $0 }
                     )
                     .labelsHidden()
                 }
@@ -103,19 +98,25 @@ public struct BackgroundPanelView: View {
                 }
             }
             Section(EditorStrings.backgroundStyle) {
-                styleSlider(title: EditorStrings.backgroundCorner, value: cornerBinding, range: 0...64, step: 1)
-                styleSlider(title: EditorStrings.backgroundShadow, value: shadowBinding, range: 0...80, step: 1)
-                styleSlider(title: EditorStrings.backgroundShadowOpacity, value: shadowOpacityBinding, range: 0...1)
+                styleSlider(
+                    title: EditorStrings.backgroundCorner, value: cornerBinding, range: 0...64, step: 1)
+                styleSlider(
+                    title: EditorStrings.backgroundShadow, value: shadowBinding, range: 0...80, step: 1)
+                styleSlider(
+                    title: EditorStrings.backgroundShadowOpacity, value: shadowOpacityBinding, range: 0...1)
             }
             Section(EditorStrings.backgroundPresets) {
-                if presets.isEmpty {
+                if effectivePresets.isEmpty {
                     Text(EditorStrings.backgroundPresetSave)
                         .foregroundStyle(.secondary)
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 80))]) {
-                        ForEach(presets) { preset in
+                        ForEach(effectivePresets) { preset in
                             Button(preset.name) {
-                                onApplyPreset(preset)
+                                model.applyBackgroundPreset(preset)
+                                if model.backgroundPresetRows.isEmpty {
+                                    onApplyPreset(preset)
+                                }
                             }
                             .buttonStyle(.bordered)
                         }
@@ -128,7 +129,10 @@ public struct BackgroundPanelView: View {
             }
         }
         .formStyle(.grouped)
+        .padding(.horizontal, OCDesignTokens.Geometry.paddingM)
         .frame(width: OCDesignTokens.Editor.sidebarWidth)
+        .onAppear { syncPlainColor() }
+        .onChange(of: model.backgroundStyle) { _, _ in syncPlainColor() }
         .sheet(isPresented: $showingPresetSheet) {
             VStack(spacing: OCDesignTokens.Geometry.paddingM) {
                 Text(EditorStrings.backgroundPresetSave)
@@ -154,6 +158,35 @@ public struct BackgroundPanelView: View {
             .frame(width: 300)
         }
     }
+}
+
+extension BackgroundPanelView {
+    private var effectivePresets: [BackgroundPresetRow] {
+        model.backgroundPresetRows.isEmpty ? presets : model.backgroundPresetRows
+    }
+
+    private func syncPlainColor() {
+        if case .color(let red, let green, let blue, let alpha) = model.backgroundStyle?.fill {
+            plainColor = Color(red: red, green: green, blue: blue, opacity: alpha)
+        }
+    }
+
+    private var plainColorBinding: Binding<Color> {
+        Binding(
+            get: { plainColor },
+            set: { value in
+                plainColor = value
+                guard let resolved = NSColor(value).usingColorSpace(.sRGB) else {
+                    return
+                }
+                let coalesce = model.prepareColorCoalescing(key: "bg-color")
+                model.updateBackgroundStyle(coalesceKey: coalesce) {
+                    $0.fill = .color(
+                        red: resolved.redComponent, green: resolved.greenComponent,
+                        blue: resolved.blueComponent, alpha: 1)
+                }
+            })
+    }
 
     private func styleSlider(
         title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double? = nil
@@ -162,37 +195,57 @@ public struct BackgroundPanelView: View {
             Text(title)
             Group {
                 if let step {
-                    Slider(value: value, in: range, step: step, label: { Text(title) })
+                    Slider(
+                        value: value, in: range, step: step, label: { Text(title) },
+                        onEditingChanged: { model.gestureActive = $0 })
                 } else {
-                    Slider(value: value, in: range, label: { Text(title) })
+                    Slider(
+                        value: value, in: range, label: { Text(title) },
+                        onEditingChanged: { model.gestureActive = $0 })
                 }
             }
             .labelsHidden()
         }
     }
 
-    private var paddingBinding: Binding<Double> {
+    private func paddingBinding(coalesce: Bool) -> Binding<Double> {
         Binding(
             get: { model.backgroundStyle?.padding ?? OCBackground.BackgroundStyle().padding },
-            set: { value in model.updateBackgroundStyle { $0.padding = value } })
+            set: { value in
+                model.updateBackgroundStyle(
+                    coalesceKey: (coalesce && model.gestureActive) ? "bg-padding" : nil
+                ) { $0.padding = value }
+            })
     }
 
     private var cornerBinding: Binding<Double> {
         Binding(
             get: { model.backgroundStyle?.contentCornerRadius ?? 0 },
-            set: { value in model.updateBackgroundStyle { $0.contentCornerRadius = value } })
+            set: { value in
+                model.updateBackgroundStyle(coalesceKey: model.gestureActive ? "bg-corner" : nil) {
+                    $0.contentCornerRadius = value
+                }
+            })
     }
 
     private var shadowBinding: Binding<Double> {
         Binding(
             get: { model.backgroundStyle?.shadowRadius ?? 0 },
-            set: { value in model.updateBackgroundStyle { $0.shadowRadius = value } })
+            set: { value in
+                model.updateBackgroundStyle(coalesceKey: model.gestureActive ? "bg-shadow" : nil) {
+                    $0.shadowRadius = value
+                }
+            })
     }
 
     private var shadowOpacityBinding: Binding<Double> {
         Binding(
             get: { model.backgroundStyle?.shadowOpacity ?? 0 },
-            set: { value in model.updateBackgroundStyle { $0.shadowOpacity = value } })
+            set: { value in
+                model.updateBackgroundStyle(
+                    coalesceKey: model.gestureActive ? "bg-shadowOpacity" : nil
+                ) { $0.shadowOpacity = value }
+            })
     }
 
     private var aspectBinding: Binding<BackgroundAspect> {
@@ -235,69 +288,5 @@ public struct BackgroundPanelView: View {
         .help(AlignmentTitles.title(for: alignment))
         // Selected state is never color alone (§3.7).
         .accessibilityAddTraits(active ? .isSelected : [])
-    }
-}
-
-/// One saved background preset row for the chips UI.
-public struct BackgroundPresetRow: Sendable, Identifiable, Equatable {
-    public var id: String
-    public var name: String
-    public var style: OCBackground.BackgroundStyle
-
-    public init(id: String, name: String, style: OCBackground.BackgroundStyle) {
-        self.id = id
-        self.name = name
-        self.style = style
-    }
-}
-
-/// Live-rendered design swatch. Small canvases render on demand and the
-/// grid reuses the one background renderer, so swatches match output.
-private struct DesignSwatchView: View {
-    var design: BackgroundDesign
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusS)
-                .fill(swatchFill)
-                .frame(
-                    width: OCDesignTokens.Editor.backgroundSwatchWidth,
-                    height: OCDesignTokens.Editor.backgroundSwatchHeight)
-            RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusS)
-                .strokeBorder(Color.secondary.opacity(0.4))
-                .frame(
-                    width: OCDesignTokens.Editor.backgroundSwatchWidth,
-                    height: OCDesignTokens.Editor.backgroundSwatchHeight)
-        }
-    }
-
-    private var swatchFill: some ShapeStyle {
-        switch design.spec {
-        case .solid(let red, let green, let blue):
-            return AnyShapeStyle(Color(red: red, green: green, blue: blue))
-        case .linear(let stops, _):
-            return AnyShapeStyle(
-                LinearGradient(
-                    colors: stops.map { Color(red: $0.color.red, green: $0.color.green, blue: $0.color.blue) },
-                    startPoint: .topLeading, endPoint: .bottomTrailing))
-        case .radial(let stops, _, _):
-            return AnyShapeStyle(
-                RadialGradient(
-                    colors: stops.map { Color(red: $0.color.red, green: $0.color.green, blue: $0.color.blue) },
-                    center: .center, startRadius: 2, endRadius: 40))
-        case .waves(let base, let crest, _, _, _):
-            return AnyShapeStyle(
-                LinearGradient(
-                    colors: [
-                        Color(red: base.red, green: base.green, blue: base.blue),
-                        Color(red: crest.red, green: crest.green, blue: crest.blue),
-                    ],
-                    startPoint: .top, endPoint: .bottom))
-        case .mesh(let corners):
-            let colors = corners.map { Color(red: $0.red, green: $0.green, blue: $0.blue) }
-            return AnyShapeStyle(
-                LinearGradient(
-                    colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-        }
     }
 }

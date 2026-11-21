@@ -9,6 +9,7 @@ import OCUIRecording
 /// them and a responder test pins the names.
 @objc private protocol EditorProjectActions {
     func saveEditorProject(_ sender: Any?)
+    func saveEditorProjectAs(_ sender: Any?)
     func exportEditorImage(_ sender: Any?)
     func pinEditorImage(_ sender: Any?)
     func printEditorImage(_ sender: Any?)
@@ -303,6 +304,10 @@ extension StatusMenuController {
         // is one item shared by editor and Studio windows.
         let studioItems = studioFileMenuItems()
         fileMenu.addItem(studioItems.save)
+        let saveAsItem = NSMenuItem(
+            title: OCAppStrings.saveAs, action: #selector(EditorProjectActions.saveEditorProjectAs(_:)),
+            keyEquivalent: "")
+        fileMenu.addItem(saveAsItem)
         let exportItem = NSMenuItem(
             title: OCAppStrings.exportImage, action: #selector(EditorProjectActions.exportEditorImage(_:)),
             keyEquivalent: "S")
@@ -345,8 +350,8 @@ extension StatusMenuController {
 
         let editMenuItem = NSMenuItem()
         let editMenu = NSMenu(title: OCAppStrings.editMenu)
-        editMenu.addItem(editItem(title: OCAppStrings.undo, selector: #selector(UndoManager.undo), key: "z"))
-        editMenu.addItem(editItem(title: OCAppStrings.redo, selector: #selector(UndoManager.redo), key: "Z"))
+        editMenu.addItem(editItem(title: OCAppStrings.undo, selector: Selector(("undo:")), key: "z"))
+        editMenu.addItem(editItem(title: OCAppStrings.redo, selector: Selector(("redo:")), key: "Z"))
         editMenu.addItem(.separator())
         editMenu.addItem(editItem(title: OCAppStrings.cut, selector: #selector(NSText.cut(_:)), key: "x"))
         editMenu.addItem(editItem(title: OCAppStrings.copy, selector: #selector(NSText.copy(_:)), key: "c"))

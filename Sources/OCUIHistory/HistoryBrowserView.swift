@@ -80,7 +80,7 @@ public struct HistoryBrowserView: View {
     private var grid: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingM) {
-                ForEach(model.sections, id: \.title) { section in
+                ForEach(model.sections, id: \.id) { section in
                     Section {
                         LazyVGrid(columns: columns, spacing: 12) {
                             ForEach(section.entries, id: \.id) { entry in
@@ -140,5 +140,19 @@ public struct HistoryBrowserView: View {
             }
         let size = ByteCountFormatter.string(fromByteCount: Int64(model.storage.totalBytes), countStyle: .file)
         return String(format: HistoryStrings.retentionFooter, "\(keeping) · \(count)", size)
+    }
+}
+
+extension View {
+    /// VoiceOver OCR action, present only for image entries.
+    @ViewBuilder
+    func ocrAccessibilityAction(entry: HistoryEntry, model: HistoryBrowserModel) -> some View {
+        if entry.kind != .project, entry.kind != .studio, entry.kind != .recording {
+            self.accessibilityAction(named: Text(HistoryStrings.ocr)) {
+                model.actions.ocr(entry)
+            }
+        } else {
+            self
+        }
     }
 }

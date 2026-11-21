@@ -42,17 +42,29 @@ extension EditorModel {
         applyStyleChanges(changes)
     }
 
-    func applyStyleChanges(_ changes: [AnnotationStyleChange]) {
+    func applyStyleChanges(_ changes: [AnnotationStyleChange], explicitCoalesceKey: String? = nil) {
         for change in changes { updateCreationStyle(change) }
-        let before = document.objects.filter { selection.contains($0.id) }
+        if let draftID = draftTextID, selection.contains(draftID),
+            let draftIndex = project.document.indexOfObject(id: draftID)
+        {
+            let beforeDraft = project.document.objects[draftIndex]
+            let afterDraft = changes.reduce(beforeDraft) { AnnotationRestyling.apply($1, to: $0) }
+            if afterDraft != beforeDraft {
+                project.document.objects[draftIndex] = afterDraft
+                render()
+            }
+        }
+        let before = document.objects.filter { selection.contains($0.id) && $0.id != draftTextID }
         let after = before.map { object in
             changes.reduce(object) { AnnotationRestyling.apply($1, to: $0) }
         }
         guard before != after else { return }
+        let key =
+            explicitCoalesceKey ?? (gestureActive ? "style-" + changes.map(\.fieldKey).joined(separator: ",") : nil)
         perform(
             UpdateObjectsCommand(
                 before: before, after: after, label: EditorStrings.inspectorStyle,
-                coalesceKey: gestureActive ? "style-" + changes.map(\.fieldKey).joined(separator: ",") : nil))
+                coalesceKey: key))
     }
 
     private func updateCreationStyle(_ change: AnnotationStyleChange) {
@@ -65,12 +77,21 @@ extension EditorModel {
             arrowHeadOverride = nil
         case .arrowHead(let head): arrowHeadOverride = head
         case .arrowCurve: break
-        case .textStyle(let style):
-            textStyle = style
-            fontSize = AnnotationDefaults.textSpec(style).fontSize
+        case .textStyle(let style): applyTextCreationStyle(style)
         case .counterStyle(let style): counterStyle = style
         case .spotlightDim(let value): spotlightDim = value.isFinite ? min(max(value, 0), 1) : spotlightDim
         case .obscureIntensity(let value): obscureIntensity = value.isFinite ? max(value, 0) : obscureIntensity
+        }
+    }
+
+    private func applyTextCreationStyle(_ style: TextStyleID) {
+        let previousStyle = textStyle
+        textStyle = style
+        fontSize = AnnotationDefaults.textSpec(style).fontSize
+        if style == .marker {
+            strokeColor = .white
+        } else if previousStyle == .marker, strokeColor == .white {
+            strokeColor = AnnotationDefaults.textSpec(style).color
         }
     }
 

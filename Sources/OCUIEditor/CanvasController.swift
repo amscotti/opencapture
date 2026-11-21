@@ -25,6 +25,10 @@ final class CanvasController {
     var pressTarget: PressTarget = .nothing
     var lastPoint: CGPoint?
     var movedFar = false
+    var dragStartBounds: CGRect?
+    var dragAppliedDelta: CGVector = .zero
+    var pendingToggleID: UUID?
+    var pressedHitID: UUID?
 
     enum PressTarget {
         case nothing
@@ -98,7 +102,12 @@ final class CanvasController {
         guard let model else {
             return
         }
-        let slop = 8 / model.zoom
+        let effectiveScale = max(model.zoom * model.proxyPolicy.scale, 0.05)
+        let slop = 8 / effectiveScale
+        pendingToggleID = nil
+        pressedHitID = nil
+        dragStartBounds = nil
+        dragAppliedDelta = .zero
         // Handles first (single selection only).
         if let id = model.selection.first, model.selection.count == 1,
             let object = model.document.object(id: id)
@@ -111,13 +120,21 @@ final class CanvasController {
             }
         }
         if let id = model.hitTest(at: point) {
+            pressedHitID = id
             if !model.selection.contains(id) {
                 model.select(id: id, additive: additive)
+            } else if additive {
+                pendingToggleID = id
+            }
+            if model.selection.count == 1, let singleID = model.selection.first {
+                dragStartBounds = model.document.object(id: singleID)?.bounds
             }
             pressTarget = .moveObject(id)
             model.gestureActive = true
         } else {
-            model.select(id: nil, additive: false)
+            if !additive {
+                model.select(id: nil, additive: false)
+            }
             pressTarget = .nothing
         }
     }
@@ -126,7 +143,8 @@ final class CanvasController {
         guard let model, let session = model.cropSession else {
             return .nothing
         }
-        let slop = 8 / model.zoom
+        let effectiveScale = max(model.zoom * model.proxyPolicy.scale, 0.05)
+        let slop = 8 / effectiveScale
         if let handle = CanvasHitTesting.hitCropHandle(at: point, rect: session.rect, slop: slop) {
             model.gestureActive = true
             return .cropHandle(handle)
@@ -176,6 +194,10 @@ final class CanvasController {
         pressTarget = .nothing
         pressPoint = nil
         lastPoint = nil
+        dragStartBounds = nil
+        dragAppliedDelta = .zero
+        pendingToggleID = nil
+        pressedHitID = nil
         model?.gestureActive = false
         model?.guides = []
     }

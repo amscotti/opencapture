@@ -65,13 +65,16 @@ public struct WindowFraming: Sendable, Equatable {
         self.style = style
     }
 
-    /// Effective style: without a shadow the padding collapses to the
-    /// requested background padding only.
+    /// Effective style: without a shadow and with no background fill,
+    /// padding collapses to zero; otherwise requested padding stays.
     public var effectiveStyle: FramingStyle {
         if includeShadow {
             return style
         }
         var plain = style
+        if plain.background == .none {
+            plain.padding = 0
+        }
         plain.shadowRadius = 0
         plain.shadowOpacity = 0
         plain.shadowOffsetY = 0
@@ -92,39 +95,90 @@ struct ContentShadow: Sendable {
 }
 
 enum FramingCore {
+    /// Returns `image.colorSpace` when it is RGB; falls back to sRGB for
+    /// grayscale, indexed, CMYK, or untagged images so 8/16-bpc RGBA
+    /// bitmap contexts never fail to allocate.
+    static func workingColorSpace(for image: CGImage) -> CGColorSpace {
+        if let space = image.colorSpace, space.model == .rgb {
+            return space
+        }
+        return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    }
+
+    static func bitsPerComponent(for image: CGImage) -> Int {
+        if image.bitsPerComponent == 16, !image.bitmapInfo.contains(.floatComponents) {
+            return 16
+        }
+        return 8
+    }
+
+    /// Draws `image` aspect-filled and clipped inside `rect`.
+    static func drawAspectFill(_ image: CGImage, in context: CGContext, rect: CGRect) {
+        let imageWidth = CGFloat(image.width)
+        let imageHeight = CGFloat(image.height)
+        guard imageWidth > 0, imageHeight > 0, rect.width > 0, rect.height > 0 else {
+            return
+        }
+        let scale = max(rect.width / imageWidth, rect.height / imageHeight)
+        let drawWidth = imageWidth * scale
+        let drawHeight = imageHeight * scale
+        let drawRect = CGRect(
+            x: rect.midX - drawWidth / 2,
+            y: rect.midY - drawHeight / 2,
+            width: drawWidth,
+            height: drawHeight)
+        context.saveGState()
+        context.clip(to: rect)
+        context.interpolationQuality = .high
+        context.draw(image, in: drawRect)
+        context.restoreGState()
+    }
+
     /// Draws `image` into `rect` (context coordinates: origin at the
     /// bottom-left, growing upward).
     static func drawContent(
         _ image: CGImage, in context: CGContext, rect: CGRect,
         cornerRadius: CGFloat, shadow: ContentShadow
     ) {
+        let radius = min(max(cornerRadius, 0), rect.width / 2, rect.height / 2)
+        let hasShadow = shadow.opacity > 0 && shadow.radius > 0
         context.saveGState()
-        if shadow.opacity > 0, shadow.radius > 0 {
+        if hasShadow {
             // Plain contexts grow upward: negate so a positive screen
             // offset drops the shadow below the content.
             context.setShadow(
                 offset: CGSize(width: 0, height: -shadow.offsetY),
                 blur: shadow.radius,
-                color: CGColor(gray: 0, alpha: CGFloat(shadow.opacity)))
+                color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: CGFloat(shadow.opacity)))
         }
-        if cornerRadius > 0 {
+        if radius > 0 {
+            if hasShadow {
+                // Clip inside a transparency layer so the outer shadow
+                // renders outside the rounded-corner silhouette.
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+            }
             let path = CGPath(
                 roundedRect: rect,
-                cornerWidth: cornerRadius,
-                cornerHeight: cornerRadius,
+                cornerWidth: radius,
+                cornerHeight: radius,
                 transform: nil)
             context.addPath(path)
             context.clip()
+            context.draw(image, in: rect)
+            if hasShadow {
+                context.endTransparencyLayer()
+            }
+        } else {
+            context.draw(image, in: rect)
         }
-        context.draw(image, in: rect)
         context.restoreGState()
     }
 }
 
 public enum FramingRenderer {
     /// Composes `base` onto a canvas under `style`. Returns nil when the
-    /// canvas cannot be allocated. The output keeps the base image's
-    /// color space; profile conversion is the export pipeline's job.
+    /// canvas cannot be allocated. The output keeps RGB base color
+    /// spaces and falls back to sRGB for non-RGB or untagged images.
     public static func compose(base: CGImage, style: FramingStyle) -> CGImage? {
         let canvas = style.canvasSize(for: base)
         let width = Int(canvas.width.rounded(.up))
@@ -132,17 +186,17 @@ public enum FramingRenderer {
         guard width > 0, height > 0 else {
             return nil
         }
-        let space = base.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let space = FramingCore.workingColorSpace(for: base)
         guard
             let context = CGContext(
                 data: nil, width: width, height: height,
-                bitsPerComponent: max(base.bitsPerComponent, 8),
+                bitsPerComponent: FramingCore.bitsPerComponent(for: base),
                 bytesPerRow: 0, space: space,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else {
             return nil
         }
-        drawBackground(style.background, in: context, canvas: canvas, space: space)
+        drawBackground(style.background, in: context, canvas: canvas)
         let contentRect = CGRect(
             x: style.padding, y: style.padding,
             width: CGFloat(base.width), height: CGFloat(base.height))
@@ -155,22 +209,18 @@ public enum FramingRenderer {
     }
 
     private static func drawBackground(
-        _ fill: BackgroundFill, in context: CGContext, canvas: CGSize, space: CGColorSpace
+        _ fill: BackgroundFill, in context: CGContext, canvas: CGSize
     ) {
         let rect = CGRect(origin: .zero, size: canvas)
         switch fill {
         case .none:
             context.clear(rect)
         case .color(let red, let green, let blue, let alpha):
-            // Build the fill in the canvas space so in-gamut colors
-            // round-trip exactly instead of drifting through conversion.
-            let color =
-                CGColor(colorSpace: space, components: [red, green, blue, alpha])
-                ?? CGColor(red: red, green: green, blue: blue, alpha: alpha)
+            let color = CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
             context.setFillColor(color)
             context.fill(rect)
         case .image(let image):
-            context.draw(image, in: rect)
+            FramingCore.drawAspectFill(image, in: context, rect: rect)
         }
     }
 }

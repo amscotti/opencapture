@@ -71,6 +71,8 @@ public final class EditorDocumentController {
     /// Recovery snapshot a window owns (deleted on close; the work is
     /// then either saved elsewhere or explicitly discarded).
     var snapshotSources: [String: URL] = [:]
+    /// Temporary working copies opened from History, deleted on close.
+    var tempWorkingCopies: [String: URL] = [:]
     var untitledCounter = 0
 
     /// Surfaced to the app for open failures (alert presentation).
@@ -108,6 +110,10 @@ public final class EditorDocumentController {
         for url in urls {
             if SupportedMediaTypes.isMovieFile(url) {
                 onMovieURL?(url)
+                continue
+            }
+            if Self.isHistoryWorkingCopy(url) {
+                await openHistoryProject(url: url)
                 continue
             }
             do {
@@ -318,6 +324,9 @@ public final class EditorDocumentController {
         }
         if let snapshot = snapshotSources.removeValue(forKey: key) {
             try? FileManager.default.removeItem(at: snapshot)
+        }
+        if let tempCopy = tempWorkingCopies.removeValue(forKey: key) {
+            try? FileManager.default.removeItem(at: tempCopy)
         }
     }
 

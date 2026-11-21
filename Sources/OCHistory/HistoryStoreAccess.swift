@@ -13,6 +13,7 @@ extension HistoryStore {
         kind: HistoryItemKind? = nil, page: Int = 0, pageSize: Int = 100
     ) async -> [HistoryEntry] {
         _ = await load()
+        await pruneIfDue()
         let filtered =
             kind == nil ? index.entries : index.entries.filter { $0.kind == kind }
         guard page >= 0, pageSize > 0 else {
@@ -219,20 +220,41 @@ extension HistoryStore {
             index.entries.removeAll { removed.contains($0.id) }
             persistIndex()
         }
+        lastPruneAt = moment
         return report
+    }
+
+    func pruneIfDue() async {
+        let moment = clock()
+        if let lastPruneAt, moment.timeIntervalSince(lastPruneAt) < Self.autoPruneInterval {
+            return
+        }
+        _ = await prune(now: moment)
     }
 
     // MARK: - Storage reporting
 
-    /// Logical bytes summed over indexed item directories. Foreign
-    /// files are excluded; APFS cloning means this is logical, not
-    /// physical, usage.
+    /// Logical bytes summed over indexed item directories, linked
+    /// retained bundles, and quarantine storage. Foreign files are
+    /// excluded; APFS cloning means this is logical, not physical, usage.
     public func storageReport() async -> HistoryStorageReport {
         _ = await load()
+        await pruneIfDue()
         var total = 0
+        var countedBundles: Set<String> = []
         for entry in index.entries {
             let directory = root.appendingPathComponent(entry.id.uuidString, isDirectory: true)
             total += (try? Self.logicalBytes(under: directory)) ?? 0
+            if let bundlePath = entry.retainedBundlePath, !bundlePath.isEmpty {
+                let bundleURL = URL(fileURLWithPath: bundlePath).standardizedFileURL
+                if countedBundles.insert(bundleURL.path).inserted {
+                    total += (try? Self.logicalBytes(under: bundleURL)) ?? 0
+                }
+            }
+        }
+        for reserved in HistoryLayout.reservedDirectoryNames {
+            let reservedURL = root.appendingPathComponent(reserved, isDirectory: true)
+            total += (try? Self.logicalBytes(under: reservedURL)) ?? 0
         }
         return HistoryStorageReport(
             itemCount: index.entries.count,
@@ -255,9 +277,17 @@ extension HistoryStore {
         try? data.write(to: url, options: .atomic)
     }
 
-    static func logicalBytes(under directory: URL) throws -> Int {
+    static func logicalBytes(under target: URL) throws -> Int {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: target.path, isDirectory: &isDirectory) else {
+            return 0
+        }
+        if !isDirectory.boolValue {
+            let values = try target.resourceValues(forKeys: [.fileSizeKey])
+            return values.fileSize ?? 0
+        }
         var total = 0
-        guard let enumerator = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.fileSizeKey])
+        guard let enumerator = FileManager.default.enumerator(at: target, includingPropertiesForKeys: [.fileSizeKey])
         else {
             return 0
         }

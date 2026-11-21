@@ -209,6 +209,7 @@ import Testing
         // Thumbnail-only extras never enter document state on reopen.
         let reopened = try ProjectStore.open(url: url)
         #expect(reopened.document.imageAssets["assets/thumbnail.png"] == nil)
+        #expect(reopened.document.imageAssets["assets/base.png"] == nil)
     }
 
     @Test func serializationRoundTripsEveryObjectType() throws {
@@ -284,5 +285,38 @@ private struct SplitMix64 {
         mixer = (mixer ^ (mixer >> 30)) &* 0xBF58_476D_1CE4_E5B9
         mixer = (mixer ^ (mixer >> 27)) &* 0x94D0_49BB_1331_11EB
         return mixer ^ (mixer >> 31)
+    }
+}
+
+@Suite struct ProjectStoreRotationTests {
+    @Test func rotateSaveAndReopenPreservesRotatedBaseAndAssets() throws {
+        let directory = try makeTemporaryTestDirectory()
+        defer { removeTemporaryTestDirectory(directory) }
+        let url = directory.appendingPathComponent("rotated.ocproj", isDirectory: true)
+        let base = try #require(SyntheticCaptureImage.quadrantCard(width: 120, height: 80))
+        let sticker = try #require(SyntheticCaptureImage.solid(width: 12, height: 12, red: 0, green: 1, blue: 0))
+        var project = LoadedProject(
+            document: AnnotationDocument(
+                baseImage: base,
+                objects: [
+                    .image(
+                        id: UUID(),
+                        object: ImageObject(
+                            assetName: "assets/sticker.png",
+                            rect: CodableRect(CGRect(x: 10, y: 10, width: 12, height: 12))))
+                ],
+                imageAssets: ["assets/sticker.png": sticker]),
+            envelope: ProjectEnvelope(kind: .annotation, appVersion: "0.0-test", payload: [:]),
+            compatibility: .compatible)
+        let rotate = try #require(DocumentEdits.reorient(project.document, .rotate90CW))
+        try rotate.apply(to: &project.document)
+        // Poison stale base key inside imageAssets; writeAssets must never overwrite rotated base.png.
+        project.document.imageAssets["assets/base.png"] = sticker
+        _ = try ProjectStore.save(project, to: url, appVersion: "0.0-test")
+        let reopened = try ProjectStore.open(url: url)
+        #expect(reopened.document.baseSize == CGSize(width: 80, height: 120))
+        #expect(reopened.document.imageAssets["assets/base.png"] == nil)
+        #expect(reopened.document.imageAssets["assets/thumbnail.png"] == nil)
+        #expect(reopened.document.imageAssets["assets/sticker.png"] != nil)
     }
 }

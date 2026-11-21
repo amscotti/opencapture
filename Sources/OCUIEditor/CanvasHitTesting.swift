@@ -82,6 +82,27 @@ public enum CanvasHitTesting {
         }
     }
 
+    /// Returns the stored un-expanded geometry rect for rect-based objects,
+    /// avoiding stroke-width growth feedback during handle resize drags.
+    public static func geometryRect(for object: AnnotationObject) -> CGRect? {
+        switch object {
+        case .shape(_, let payload):
+            return payload.rect.cgRect
+        case .highlighter(_, let payload):
+            return payload.rect.cgRect
+        case .text(_, let payload):
+            return payload.frame.cgRect
+        case .spotlight(_, let payload):
+            return payload.rect.cgRect
+        case .obscure(_, let payload):
+            return payload.rect.cgRect
+        case .image(_, let payload):
+            return payload.rect.cgRect
+        default:
+            return object.bounds
+        }
+    }
+
     public static func rectHandles(_ rect: CGRect) -> [(ObjectHandle, CGPoint)] {
         let standard = rect.standardized
         return [
@@ -134,29 +155,52 @@ public enum CanvasHitTesting {
     public static func resize(
         rect: CGRect, handle: ObjectHandle, to pointer: CGPoint, square: Bool
     ) -> CGRect {
+        resize(rect: rect, handle: handle, to: pointer, aspectRatio: square ? 1 : nil)
+    }
+
+    /// Resizes `rect` by dragging `handle` to `pointer`, preserving `aspectRatio`
+    /// (width / height) when non-nil. Corner drags keep the opposite corner fixed;
+    /// edge drags fix the opposite edge and center orthogonally.
+    public static func resize(
+        rect: CGRect, handle: ObjectHandle, to pointer: CGPoint, aspectRatio: Double?
+    ) -> CGRect {
         let standard = rect.standardized
         guard handle.movesEdges else {
             return standard
         }
-        var next = standard
-        if handle.movesMinX {
-            next.origin.x = pointer.x
-            next.size.width = standard.maxX - pointer.x
-        }
-        if handle.movesMaxX {
-            next.size.width = pointer.x - standard.minX
-        }
-        if handle.movesMinY {
-            next.origin.y = pointer.y
-            next.size.height = standard.maxY - pointer.y
-        }
-        if handle.movesMaxY {
-            next.size.height = pointer.y - standard.minY
-        }
-        if square {
-            let side = max(next.width, next.height)
-            next.size = CGSize(width: side, height: side)
-            next.origin = squareOrigin(standard: standard, side: side, handle: handle)
+        let ratio = aspectRatio.flatMap { ($0.isFinite && $0 > 0) ? CGFloat($0) : nil }
+        let next: CGRect
+        if let anchor = oppositeCornerAnchor(for: handle, in: standard) {
+            let deltaX = pointer.x - anchor.x
+            let deltaY = pointer.y - anchor.y
+            var width = abs(deltaX)
+            var height = abs(deltaY)
+            if let ratio {
+                if width / ratio >= height {
+                    height = width / ratio
+                } else {
+                    width = height * ratio
+                }
+            }
+            let originX = deltaX >= 0 ? anchor.x : anchor.x - width
+            let originY = deltaY >= 0 ? anchor.y : anchor.y - height
+            next = CGRect(x: originX, y: originY, width: width, height: height)
+        } else if handle == .left || handle == .right {
+            let anchorX = handle == .left ? standard.maxX : standard.minX
+            let deltaX = pointer.x - anchorX
+            let width = abs(deltaX)
+            let height = ratio.map { width / $0 } ?? standard.height
+            let originX = deltaX >= 0 ? anchorX : anchorX - width
+            let originY = ratio == nil ? standard.minY : standard.midY - height / 2
+            next = CGRect(x: originX, y: originY, width: width, height: height)
+        } else {
+            let anchorY = handle == .top ? standard.maxY : standard.minY
+            let deltaY = pointer.y - anchorY
+            let height = abs(deltaY)
+            let width = ratio.map { height * $0 } ?? standard.width
+            let originX = ratio == nil ? standard.minX : standard.midX - width / 2
+            let originY = deltaY >= 0 ? anchorY : anchorY - height
+            next = CGRect(x: originX, y: originY, width: width, height: height)
         }
         let fixed = next.standardized
         guard fixed.width >= 2, fixed.height >= 2 else {
@@ -165,17 +209,18 @@ public enum CanvasHitTesting {
         return fixed
     }
 
-    /// Squared origin that keeps the dragged corner under the pointer.
-    private static func squareOrigin(standard: CGRect, side: CGFloat, handle: ObjectHandle) -> CGPoint {
+    private static func oppositeCornerAnchor(for handle: ObjectHandle, in rect: CGRect) -> CGPoint? {
         switch handle {
         case .topLeft:
-            return CGPoint(x: standard.maxX - side, y: standard.maxY - side)
+            return CGPoint(x: rect.maxX, y: rect.maxY)
         case .topRight:
-            return CGPoint(x: standard.minX, y: standard.maxY - side)
+            return CGPoint(x: rect.minX, y: rect.maxY)
         case .bottomLeft:
-            return CGPoint(x: standard.maxX - side, y: standard.minY)
+            return CGPoint(x: rect.maxX, y: rect.minY)
+        case .bottomRight:
+            return CGPoint(x: rect.minX, y: rect.minY)
         default:
-            return standard.origin
+            return nil
         }
     }
 

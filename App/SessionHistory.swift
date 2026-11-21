@@ -84,6 +84,9 @@ extension SessionController {
         do {
             _ = try await history.record(draft)
         } catch {
+            if let bundleURL = inputs.bundleURL {
+                try? FileManager.default.removeItem(at: bundleURL)
+            }
             OCLog.capture.error("history record failed: \(String(describing: error), privacy: .public)")
         }
     }
@@ -154,18 +157,10 @@ extension SessionController {
                 }
                 onAnnotateHistoryImage?(image, entry.displayName)
             case .project:
-                let owned = try await history.originalURL(id: entry.id)
-                let working = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("history-open-\(entry.id.uuidString)", isDirectory: true)
-                try? FileManager.default.removeItem(at: working)
-                try FileManager.default.copyItem(at: owned, to: working)
+                let working = try await stagedProjectCopy(id: entry.id, displayName: entry.displayName, from: history)
                 onOpenHistoryProject?(working)
             case .studio:
-                let owned = try await history.originalURL(id: entry.id)
-                let working = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("history-open-\(entry.id.uuidString)", isDirectory: true)
-                try? FileManager.default.removeItem(at: working)
-                try FileManager.default.copyItem(at: owned, to: working)
+                let working = try await stagedProjectCopy(id: entry.id, displayName: entry.displayName, from: history)
                 studioOpen?.historyProject?(working)
             case .recording:
                 AlertPresenter.show(OCError(code: .historyKindUnavailable))
@@ -175,6 +170,23 @@ extension SessionController {
         } catch {
             AlertPresenter.show(OCError(code: .historyCorrupt))
         }
+    }
+
+    private func stagedProjectCopy(id: UUID, displayName: String, from history: HistoryStore) async throws -> URL {
+        let owned = try await history.originalURL(id: id)
+        let raw =
+            displayName
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeName = raw.isEmpty ? id.uuidString : raw
+        let stagingRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("history-open-\(id.uuidString)", isDirectory: true)
+        try? FileManager.default.removeItem(at: stagingRoot)
+        try FileManager.default.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
+        let working = stagingRoot.appendingPathComponent("\(safeName).ocproj", isDirectory: true)
+        try FileManager.default.copyItem(at: owned, to: working)
+        return working
     }
 
     func historyCopy(entry: HistoryEntry) async {
@@ -252,6 +264,9 @@ extension SessionController {
             return
         }
         if entry.kind == .project || entry.kind == .studio {
+            if entry.exportedPath != nil {
+                _ = try? await history.rehydrate(id: entry.id)
+            }
             await historyAnnotate(entry: entry)
             return
         }

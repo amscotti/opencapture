@@ -26,6 +26,8 @@ public actor HistoryStore {
     /// Duplicate import deliveries inside this window collapse to the
     /// first entry, so a double-fired open event records once.
     public static let dedupeWindowSeconds: TimeInterval = 2
+    /// Minimum elapsed time between automatic background prunes.
+    static let autoPruneInterval: TimeInterval = 300
 
     /// Actor-isolated state shared with the access extension in
     /// HistoryStoreAccess.swift. Internal, never public.
@@ -35,6 +37,7 @@ public actor HistoryStore {
     var retention: HistoryRetention
     var index: HistoryIndex
     var loaded = false
+    var lastPruneAt: Date?
 
     public init(
         root: URL,
@@ -69,15 +72,19 @@ public actor HistoryStore {
         }
         loaded = true
         let url = root.appendingPathComponent(HistoryLayout.indexFilename, isDirectory: false)
+        let report: HistoryRebuildReport
         if let data = try? Data(contentsOf: url),
             let stored = try? JSONDecoder().decode(HistoryIndex.self, from: data),
             stored.version <= HistoryLayout.indexVersion
         {
             index = stored
             sortIndex()
-            return HistoryRebuildReport()
+            report = HistoryRebuildReport()
+        } else {
+            report = await rebuild()
         }
-        return await rebuild()
+        await pruneIfDue()
+        return report
     }
 
     /// Rescans item directories and rewrites the index. Reserved
@@ -127,6 +134,7 @@ public actor HistoryStore {
         }
         index.entries.insert(entry, at: 0)
         persistIndex()
+        await pruneIfDue()
         return entry
     }
 
