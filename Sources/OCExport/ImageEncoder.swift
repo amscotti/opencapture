@@ -103,21 +103,38 @@ public enum ImageEncoder {
         let width = image.width
         let height = image.height
         guard
-            let space = image.colorSpace,
-            let context = CGContext(
-                data: nil, width: width, height: height,
-                bitsPerComponent: 8, bytesPerRow: 0,
-                space: space,
-                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            let context = RGBBitmapContext.make(
+                width: width, height: height, preferring: image.colorSpace)
         else {
             return nil
         }
-        guard let white = CGColor(colorSpace: space, components: [1, 1, 1, 1]) else {
-            return nil
-        }
-        context.setFillColor(white)
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return context.makeImage()
+    }
+}
+
+/// Builds an 8-bit opaque RGB context preserving an RGB color space and
+/// falling back to sRGB for nil or non-RGB spaces.
+enum RGBBitmapContext {
+    static func make(width: Int, height: Int, preferring space: CGColorSpace?) -> CGContext? {
+        guard width > 0, height > 0 else {
+            return nil
+        }
+        let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let preferred = space?.model == .rgb ? space : nil
+        if let preferred,
+            let context = CGContext(
+                data: nil, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: 0,
+                space: preferred, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        {
+            return context
+        }
+        return CGContext(
+            data: nil, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: 0,
+            space: sRGB, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
     }
 }

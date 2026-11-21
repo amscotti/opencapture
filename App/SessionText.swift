@@ -26,21 +26,26 @@ extension SessionController {
 
     func runTextCapture(region: CGRect, snapshot: OCSettingsSnapshot) async {
         phase = .capturing
+        await coordinator.clearFrozen()
         do {
             let grabbed = try await coordinator.grabAreaLive(
                 rectAppKit: region, options: captureOptions(snapshot: snapshot),
                 excludingWindowIDs: overlayWindowIDs())
             try await recognizeAndPresent(image: grabbed.image, snapshot: snapshot)
         } catch let ocError as OCError {
+            await coordinator.clearFrozen()
             abort(with: ocError)
             return
         } catch is CancellationError {
+            await coordinator.clearFrozen()
             abort(with: OCError(code: .captureCancelled))
             return
         } catch {
+            await coordinator.clearFrozen()
             abort(with: OCError(code: .captureFailed, recovery: .retry))
             return
         }
+        await coordinator.clearFrozen()
         phase = .idle
     }
 
@@ -51,7 +56,7 @@ extension SessionController {
         }
         phase = .capturing
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff]
+        panel.allowedContentTypes = [.png, .jpeg, .heic, .heif, .tiff, .bmp, .gif]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else {
@@ -66,6 +71,9 @@ extension SessionController {
             try await recognizeAndPresent(image: image, snapshot: snapshot)
         } catch let ocError as OCError {
             abort(with: ocError)
+            return
+        } catch is CancellationError {
+            abort(with: OCError(code: .captureCancelled))
             return
         } catch {
             abort(with: OCError(code: .textRecognitionFailed, details: ["reason": "unreadable-file"]))
@@ -90,6 +98,9 @@ extension SessionController {
             try await recognizeAndPresent(image: image, snapshot: snapshot)
         } catch let ocError as OCError {
             abort(with: ocError)
+            return
+        } catch is CancellationError {
+            abort(with: OCError(code: .captureCancelled))
             return
         } catch {
             abort(with: OCError(code: .textRecognitionFailed, details: ["reason": "unreadable-file"]))
@@ -116,6 +127,9 @@ extension SessionController {
         } catch let ocError as OCError {
             abort(with: ocError)
             return
+        } catch is CancellationError {
+            abort(with: OCError(code: .captureCancelled))
+            return
         } catch {
             abort(with: OCError(code: .textRecognitionFailed, details: ["reason": "no-clipboard-image"]))
             return
@@ -129,6 +143,45 @@ extension SessionController {
         let model = TextResultModel(text: "", isRecognizing: true)
         let panel = FloatingPanelController<TextResultView>()
         textResultPanel = panel
+        let recognitionTask = Task.detached(priority: .userInitiated) {
+            let recognized = try await VisionTextRecognizer().recognize(image)
+            let barcodes = (try? await VisionBarcodeRecognizer().recognize(image)) ?? []
+            return (recognized, barcodes)
+        }
+        presentTextResultPanel(panel, model: model, recognitionTask: recognitionTask)
+        do {
+            let (recognized, barcodes) = try await withTaskCancellationHandler {
+                try await recognitionTask.value
+            } onCancel: {
+                recognitionTask.cancel()
+            }
+            guard textResultPanel === panel else {
+                throw OCError(code: .captureCancelled)
+            }
+            applyRecognitionResults(
+                recognized: recognized, barcodes: barcodes, to: model, snapshot: snapshot)
+        } catch is CancellationError {
+            dismissTextResultPanel(panel)
+            throw OCError(code: .captureCancelled)
+        } catch {
+            dismissTextResultPanel(panel)
+            throw error
+        }
+        deliverTextResult(panel: panel, text: model.text, soundsEnabled: snapshot.soundsEnabled)
+    }
+
+    private func presentTextResultPanel(
+        _ panel: FloatingPanelController<TextResultView>,
+        model: TextResultModel,
+        recognitionTask: Task<(RecognizedText, [DetectedBarcode]), Error>
+    ) {
+        let closePanel: @MainActor () -> Void = { [weak self, weak panel] in
+            recognitionTask.cancel()
+            if self?.textResultPanel === panel {
+                self?.textResultPanel = nil
+            }
+        }
+        panel.onClose = closePanel
         panel.show(
             content: TextResultView(
                 model: model,
@@ -139,48 +192,49 @@ extension SessionController {
                 onOpenLink: { url in
                     NSWorkspace.shared.open(url)
                 },
-                onClose: { [weak self, weak panel] in
+                onClose: { [weak panel] in
+                    closePanel()
                     panel?.dismiss()
-                    if self?.textResultPanel === panel {
-                        self?.textResultPanel = nil
-                    }
                 }),
             size: NSSize(width: 400, height: 420),
             title: OCOverlayStrings.textResultTitle)
-        do {
-            // Vision requests block the calling thread: run them
-            // detached and rejoin here for presentation.
-            let recognized = try await Task.detached(priority: .userInitiated) {
-                try await VisionTextRecognizer().recognize(image)
-            }.value
-            let barcodes =
-                (try? await Task.detached(priority: .userInitiated) {
-                    try await VisionBarcodeRecognizer().recognize(image)
-                }.value) ?? []
-            let text = recognized.fullText(keepLineBreaks: snapshot.ocrKeepLineBreaks)
-            model.text = text
-            model.qrPayloads = barcodes.map(\.payload)
-            if snapshot.ocrLinkDetection {
-                model.links = LinkDetector.detect(in: text).map {
-                    TextResultLink(title: $0.url.absoluteString, url: $0.url)
-                }
+    }
+
+    private func applyRecognitionResults(
+        recognized: RecognizedText, barcodes: [DetectedBarcode],
+        to model: TextResultModel, snapshot: OCSettingsSnapshot
+    ) {
+        let text = recognized.fullText(keepLineBreaks: snapshot.ocrKeepLineBreaks)
+        model.text = text
+        model.qrPayloads = barcodes.map(\.payload)
+        if snapshot.ocrLinkDetection {
+            model.links = LinkDetector.detect(in: text).map {
+                TextResultLink(title: $0.url.absoluteString, url: $0.url)
             }
-            model.isRecognizing = false
-        } catch {
-            panel.dismiss()
-            textResultPanel = nil
-            throw error
         }
-        // Capture Text copies to the clipboard: the invocation is the
-        // explicit user action, and the panel keeps the text visible
-        // for review, links, and codes. A user who closed the panel
-        // while recognition ran owns their clipboard again — do not
-        // clobber it after the fact.
-        if !model.text.isEmpty, textResultPanel === panel {
-            clipboard.copyText(model.text)
+        model.isRecognizing = false
+    }
+
+    private func dismissTextResultPanel(_ panel: FloatingPanelController<TextResultView>) {
+        panel.dismiss()
+        if textResultPanel === panel {
+            textResultPanel = nil
+        }
+    }
+
+    private func deliverTextResult(
+        panel: FloatingPanelController<TextResultView>, text: String, soundsEnabled: Bool
+    ) {
+        // A user who closed the panel while recognition ran owns their
+        // clipboard again — do not clobber it after the fact.
+        guard textResultPanel === panel else {
+            return
+        }
+        if !text.isEmpty {
+            clipboard.copyText(text)
             toastNearQAO(OCOverlayStrings.copied)
         }
-        if snapshot.soundsEnabled {
+        if soundsEnabled {
             sound.playCaptureSound()
         }
     }

@@ -47,23 +47,53 @@ public enum CaptureColor {
     /// Tone-maps extended-range sources to SDR. 8-bit integer sources
     /// pass through bit-identical; float-component sources render
     /// through Core Image with an explicit tone-mapping pass into an
-    /// 8-bit sRGB image. True HDR fixtures need HDR-capable reviewer
-    /// hardware; until then the float path is covered by a synthetic
-    /// float fixture asserting valid bounded output.
+    /// 8-bit image preserving RGB gamut when possible. True HDR fixtures
+    /// need HDR-capable reviewer hardware; until then the float path is
+    /// covered by a synthetic float fixture asserting valid bounded output.
     public static func tonemapToSDR(_ image: CGImage) -> CGImage {
         guard usesFloatComponents(image) else {
             return image
         }
         let input = CIImage(cgImage: image)
         let mapped = tonemap(input: input) ?? input
-        let context = CIContext(options: [.workingColorSpace: CGColorSpaceCreateDeviceRGB()])
-        guard
-            let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
-            let output = context.createCGImage(mapped, from: mapped.extent, format: .RGBA8, colorSpace: sRGB)
-        else {
-            return image
+        let context = SharedCIContext.shared.context
+        let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let outputSpace = sdrOutputSpace(for: image.colorSpace, fallback: sRGB)
+        if let output = context.createCGImage(
+            mapped, from: mapped.extent, format: .RGBA8, colorSpace: outputSpace)
+        {
+            return output
         }
-        return output
+        if let fallback = context.createCGImage(
+            mapped, from: mapped.extent, format: .RGBA8, colorSpace: sRGB)
+        {
+            return fallback
+        }
+        return image
+    }
+
+    private static func sdrOutputSpace(
+        for source: CGColorSpace?, fallback: CGColorSpace
+    ) -> CGColorSpace {
+        guard let source, source.model == .rgb else {
+            return fallback
+        }
+        let displayP3Spaces: [CFString] = [
+            CGColorSpace.displayP3,
+            CGColorSpace.extendedDisplayP3,
+            CGColorSpace.extendedLinearDisplayP3,
+            CGColorSpace.displayP3_PQ,
+            CGColorSpace.displayP3_HLG,
+        ]
+        if let name = source.name, displayP3Spaces.contains(name),
+            let displayP3 = CGColorSpace(name: CGColorSpace.displayP3)
+        {
+            return displayP3
+        }
+        if !CGColorSpaceUsesExtendedRange(source), source.name != CGColorSpace.linearSRGB {
+            return source
+        }
+        return fallback
     }
 
     /// Composites a cursor stamp onto `base`. `outputOriginQuartzPoints`
@@ -121,5 +151,18 @@ public enum CaptureColor {
         filter.setValue(NSNumber(value: 2.0), forKey: "inputSourceHeadroom")
         filter.setValue(NSNumber(value: 1.0), forKey: "inputTargetHeadroom")
         return filter.outputImage
+    }
+}
+
+/// Thread-safe shared Core Image context for HDR tone mapping.
+private final class SharedCIContext: @unchecked Sendable {
+    static let shared = SharedCIContext()
+    let context: CIContext
+
+    private init() {
+        let working =
+            CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
+            ?? CGColorSpaceCreateDeviceRGB()
+        self.context = CIContext(options: [.workingColorSpace: working])
     }
 }

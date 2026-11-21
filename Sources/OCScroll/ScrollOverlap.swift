@@ -80,6 +80,26 @@ struct OverlapSearch {
     var limits: ScrollLimits
     var expectedShiftPixels: Int?
     var length: Int
+    var prevSignal: [Double]
+    var nextSignal: [Double]
+
+    init(
+        prevPlane: LuminancePlane,
+        nextPlane: LuminancePlane,
+        axis: ScrollAxis,
+        limits: ScrollLimits,
+        expectedShiftPixels: Int?,
+        length: Int
+    ) {
+        self.prevPlane = prevPlane
+        self.nextPlane = nextPlane
+        self.axis = axis
+        self.limits = limits
+        self.expectedShiftPixels = expectedShiftPixels
+        self.length = length
+        self.prevSignal = Self.signal(of: prevPlane, axis: axis)
+        self.nextSignal = Self.signal(of: nextPlane, axis: axis)
+    }
 
     func winner() -> OverlapMatch? {
         let plain = verifyPass(sticky: 0)
@@ -256,8 +276,6 @@ struct OverlapSearch {
         guard maxOverlap >= limits.minOverlapPixels else {
             return []
         }
-        let prevSignal = signal(of: prevPlane)
-        let nextSignal = signal(of: nextPlane)
         var passing: [CoarseScore] = []
         var overlap = limits.minOverlapPixels
         while overlap <= maxOverlap {
@@ -272,7 +290,7 @@ struct OverlapSearch {
         return passing
     }
 
-    private func signal(of plane: LuminancePlane) -> [Double] {
+    private static func signal(of plane: LuminancePlane, axis: ScrollAxis) -> [Double] {
         if axis == .vertical {
             return (0..<plane.height).map { plane.rowMean($0) }
         }
@@ -300,7 +318,6 @@ struct OverlapSearch {
     /// untrustworthy (blank regions align everywhere), so the pass
     /// fails instead of returning a confident-looking mis-stitch.
     private func hasTexture(overlap: Int) -> Bool {
-        let prevSignal = signal(of: prevPlane)
         let base = prevSignal.count - overlap
         var sum = 0.0
         for index in 0..<overlap {

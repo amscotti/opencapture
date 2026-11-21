@@ -50,6 +50,7 @@ public enum VisionCapabilities {
     public static func supportedRecognitionLanguages() throws -> [String] {
         try VisionOperationQueue.metadata {
             let probe = VNRecognizeTextRequest()
+            probe.revision = VisionTextRecognizer.requestRevision
             probe.recognitionLevel = .fast
             return try probe.supportedRecognitionLanguages()
         }

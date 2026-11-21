@@ -36,13 +36,14 @@ extension SessionController {
         // can deliver two capture URLs in one event, and both would
         // otherwise pass the busy check before either sets a phase.
         phase = .capturing
-        defer { phase = .idle }
         guard await permissions.verifyCaptureAccess() else {
+            phase = .idle
             AlertPresenter.show(OCError(code: .capturePermissionDenied, recovery: .openSettings))
             return
         }
         snapshots = displays.currentSnapshots()
         guard snapshots.first != nil else {
+            phase = .idle
             AlertPresenter.show(OCError(code: .displayUnavailable))
             return
         }
@@ -55,10 +56,12 @@ extension SessionController {
         }
         do {
             guard let output = try await executeURLDirectCapture(region: region, display: display) else {
+                phase = .idle
                 return
             }
             try await nameAndDeliver(
                 output: output, copyRequested: false, copyOverride: copy, saveOverride: save)
+            phase = .idle
         } catch let ocError as OCError {
             abort(with: ocError)
         } catch is CancellationError {

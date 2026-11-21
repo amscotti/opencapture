@@ -8,6 +8,7 @@ import SwiftUI
 /// Every control applies instantly.
 public struct ScreenshotsPaneView: View {
     @Bindable private var model: SettingsViewModel
+    @Environment(\.self) private var environment
 
     public init(model: SettingsViewModel) {
         self.model = model
@@ -297,7 +298,8 @@ extension ScreenshotsPaneView {
     }
 
     private var backgroundColorBinding: Binding<Color> {
-        Binding(
+        let environment = environment
+        return Binding(
             get: {
                 if case .color(let red, let green, let blue) = model.snapshot.windowFraming.background {
                     return Color(red: red, green: green, blue: blue)
@@ -305,14 +307,13 @@ extension ScreenshotsPaneView {
                 return Color.blue
             },
             set: { color in
+                let resolved = color.resolve(in: environment)
                 Task {
                     await model.update {
-                        let resolved = NSColor(color)
-                        var red: CGFloat = 0
-                        var green: CGFloat = 0
-                        var blue: CGFloat = 0
-                        resolved.getRed(&red, green: &green, blue: &blue, alpha: nil)
-                        $0.windowFraming.background = .color(red: red, green: green, blue: blue)
+                        $0.windowFraming.background = .color(
+                            red: Double(resolved.red),
+                            green: Double(resolved.green),
+                            blue: Double(resolved.blue))
                     }
                 }
             })

@@ -70,9 +70,9 @@ public struct OnboardingView: View {
         .padding(OCDesignTokens.Geometry.paddingL)
         .frame(minWidth: 480, minHeight: 520)
         .ocToast(item: toastBinding)
-        .ocErrorAlert(item: $model.presentedError) { recovery in
+        .ocErrorAlert(item: $model.presentedError) { error, recovery in
             if recovery == .openSettings {
-                SystemSettingsLinks.open(.screenRecording)
+                model.openSystemSettings(SettingsViewModel.systemSettingsPane(forErrorID: error.id))
             }
         }
         .task {

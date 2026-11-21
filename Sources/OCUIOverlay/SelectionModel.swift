@@ -147,7 +147,8 @@ public final class SelectionModel {
             return
         }
         let step = CGFloat(large ? 10 : 1) / scale(at: center(of: selection)).pixelsPerPoint
-        selectionAppKit = snap(selection.offsetBy(dx: CGFloat(deltaX) * step, dy: CGFloat(deltaY) * step))
+        snappedEdges = []
+        selectionAppKit = selection.offsetBy(dx: CGFloat(deltaX) * step, dy: CGFloat(deltaY) * step)
         phase = .refine
     }
 

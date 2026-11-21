@@ -12,6 +12,11 @@ import OCStudio
 /// commands parse but report unavailable until the recording engine
 /// ships.
 extension AppDelegate {
+    @MainActor
+    func awaitSetup() async {
+        await setupTask?.value
+    }
+
     /// Splits Finder/open URLs (files) from local command URLs.
     func routeIncomingURLs(_ urls: [URL]) {
         var files: [URL] = []
@@ -29,11 +34,13 @@ extension AppDelegate {
         let editor = files.filter { !StudioStore.isStudioProject(url: $0) }
         if !studio.isEmpty {
             Task { @MainActor [weak self] in
+                await self?.awaitSetup()
                 await self?.studioDocuments.open(urls: studio)
             }
         }
         if !editor.isEmpty {
             Task { @MainActor [weak self] in
+                await self?.awaitSetup()
                 await self?.editorDocuments.open(urls: editor)
             }
         }
@@ -47,6 +54,7 @@ extension AppDelegate {
             guard let self else {
                 return
             }
+            await awaitSetup()
             let snapshot = await settingsStore.current()
             guard snapshot.urlsEnabled else {
                 OCLog.app.info("ignoring local URL command: URL commands are disabled in settings")

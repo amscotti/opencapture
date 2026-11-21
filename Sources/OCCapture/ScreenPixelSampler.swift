@@ -14,19 +14,33 @@ public struct ScreenPixelSampler: Sendable {
         self.capture = capture
     }
 
-    /// Samples the pixel under a Quartz screen point (bottom-left
-    /// origin, points). `displays` are the current immutable snapshots;
-    /// the sampler captures only the display containing the point.
+    /// Samples the pixel under an AppKit screen point (bottom-left
+    /// origin, points). `displays` are AppKit `OCDisplayFrame`s;
+    /// converts to Quartz only for `grabDisplayRaw` when
+    /// `mainHeightPoints` is supplied.
     public func sample(
-        at point: CGPoint, displays: [OCDisplayFrame], excludingWindowIDs: [UInt32] = []
+        at point: CGPoint, displays: [OCDisplayFrame],
+        mainHeightPoints: CGFloat? = nil, excludingWindowIDs: [UInt32] = []
     ) async throws -> SampledColor {
         guard let display = displays.first(where: { $0.framePoints.contains(point) }) else {
             throw OCError(code: .displayUnavailable, details: ["reason": "no-display-at-point"])
         }
-        let source = try await capture.grabDisplayRaw(display: display, excludingWindowIDs: excludingWindowIDs)
+        let captureDisplay: OCDisplayFrame
+        if let mainHeightPoints {
+            captureDisplay = OCDisplayFrame(
+                displayID: display.displayID,
+                framePoints: OCGeometry.appKitToQuartz(display.framePoints, mainHeightPoints: mainHeightPoints),
+                scale: display.scale)
+        } else {
+            captureDisplay = display
+        }
+        let source = try await capture.grabDisplayRaw(
+            display: captureDisplay, excludingWindowIDs: excludingWindowIDs)
+        let normalized = CaptureColor.applyPolicy(
+            CaptureColor.tonemapToSDR(source.image), policy: .convertToSRGB)
         guard
             let color = SampledColor.read(
-                from: source.image, at: point, displayFramePoints: display.framePoints,
+                from: normalized, at: point, displayFramePoints: display.framePoints,
                 scale: display.scale.pixelsPerPoint)
         else {
             throw OCError(code: .captureFailed, details: ["reason": "pixel-unreadable"])
@@ -52,21 +66,25 @@ public struct SampledColor: Sendable, Equatable {
     public static func read(
         from image: CGImage, at point: CGPoint, displayFramePoints: CGRect, scale: Double
     ) -> SampledColor? {
+        let readable = readable8BitImage(image)
         let factor = CGFloat(scale)
         let column = Int(((point.x - displayFramePoints.minX) * factor).rounded())
-        // Quartz points grow upward; memory row 0 is the top row.
+        // AppKit points grow upward; memory row 0 is the top row.
         let fromTop = Int(((displayFramePoints.maxY - point.y) * factor).rounded())
         guard
-            column >= 0, fromTop >= 0, column < image.width, fromTop < image.height,
-            let data = image.dataProvider?.data as Data?,
-            image.bitsPerComponent == 8, image.bitsPerPixel == 32
+            column >= 0, fromTop >= 0, column < readable.width, fromTop < readable.height,
+            let data = readable.dataProvider?.data as Data?,
+            readable.bitsPerComponent == 8, readable.bitsPerPixel == 32
         else {
             return nil
         }
-        guard let offsets = BitmapByteLayout.rgba32(alphaInfo: image.alphaInfo, bitmapInfo: image.bitmapInfo) else {
+        guard
+            let offsets = BitmapByteLayout.rgba32(
+                alphaInfo: readable.alphaInfo, bitmapInfo: readable.bitmapInfo)
+        else {
             return nil
         }
-        let offset = fromTop * image.bytesPerRow + column * 4
+        let offset = fromTop * readable.bytesPerRow + column * 4
         guard offset + 3 < data.count else {
             return nil
         }
@@ -81,5 +99,15 @@ public struct SampledColor: Sendable, Equatable {
             return SampledColor(
                 red: Double(red) / 255, green: Double(green) / 255, blue: Double(blue) / 255)
         }
+    }
+
+    private static func readable8BitImage(_ image: CGImage) -> CGImage {
+        let sdr = CaptureColor.tonemapToSDR(image)
+        if sdr.bitsPerComponent == 8, sdr.bitsPerPixel == 32 {
+            return sdr
+        }
+        let sRGB = CGColorSpace(name: CGColorSpace.sRGB)
+        return ImageCrop.drawScaled(
+            sdr, size: CGSize(width: sdr.width, height: sdr.height), space: sRGB) ?? sdr
     }
 }

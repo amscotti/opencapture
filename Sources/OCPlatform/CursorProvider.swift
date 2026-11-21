@@ -21,10 +21,14 @@ public struct CursorProvider: Sendable {
         }
         let mouse = NSEvent.mouseLocation
         let position = CGPoint(x: mouse.x, y: mainHeightPoints - mouse.y)
-        let scale = OCScale(pixelsPerPoint: cursorImageScale(cursor))
+        let pointWidth = Double(cursor.image.size.width)
+        let actualScale = pointWidth > 0 ? Double(image.width) / pointWidth : 1
+        let scale = OCScale(pixelsPerPoint: actualScale)
         return CursorStamp(
             image: image,
-            hotspot: CGPoint(x: cursor.hotSpot.x, y: cursor.hotSpot.y),
+            hotspot: CGPoint(
+                x: cursor.hotSpot.x * actualScale,
+                y: cursor.hotSpot.y * actualScale),
             positionQuartzPoints: position,
             scale: scale)
     }
@@ -33,15 +37,5 @@ public struct CursorProvider: Sendable {
         let nsImage = cursor.image
         var rect = CGRect(origin: .zero, size: nsImage.size)
         return nsImage.cgImage(forProposedRect: &rect, context: nil, hints: nil)
-    }
-
-    private func cursorImageScale(_ cursor: NSCursor) -> Double {
-        let representations = cursor.image.representations
-        let maxPixels = representations.map { $0.pixelsWide }.max() ?? 0
-        let points = Int(cursor.image.size.width.rounded(.up))
-        guard points > 0, maxPixels > 0 else {
-            return 1
-        }
-        return Double(maxPixels) / Double(points)
     }
 }

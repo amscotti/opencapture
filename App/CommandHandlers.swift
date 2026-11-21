@@ -163,4 +163,51 @@ extension AppDelegate {
             }
         }
     }
+
+    func shouldTerminateApplication(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if hasBlockingDirtyWindows(in: sender) {
+            return .terminateCancel
+        }
+        if session.recordingRun != nil || session.phase == .recording {
+            awaitRecordingFinalizationAndReply()
+            return .terminateLater
+        }
+        return .terminateNow
+    }
+
+    private func hasBlockingDirtyWindows(in app: NSApplication) -> Bool {
+        for window in app.windows where window.isVisible {
+            guard let delegate = window.delegate,
+                delegate.responds(to: #selector(NSWindowDelegate.windowShouldClose(_:)))
+            else {
+                continue
+            }
+            if window.isDocumentEdited {
+                window.makeKeyAndOrderFront(nil)
+                app.activate(ignoringOtherApps: true)
+            }
+            if delegate.windowShouldClose?(window) == false {
+                window.makeKeyAndOrderFront(nil)
+                app.activate(ignoringOtherApps: true)
+                return true
+            }
+        }
+        return false
+    }
+
+    private func awaitRecordingFinalizationAndReply() {
+        guard terminationTask == nil else {
+            return
+        }
+        if let run = session.recordingRun, !run.isFinalizing {
+            session.finalizeRecording()
+        }
+        terminationTask = Task { @MainActor [weak self] in
+            while let self, self.session.recordingRun != nil || self.session.phase == .recording {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            self?.terminationTask = nil
+            NSApplication.shared.reply(toApplicationShouldTerminate: true)
+        }
+    }
 }

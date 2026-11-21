@@ -13,6 +13,7 @@ public final class PinManager {
     private let store: PinStore
     private var windows: [UUID: PinWindowController] = [:]
     private var records: [UUID: PinRecord] = [:]
+    private var persistTasks: [UUID: Task<Void, Never>] = [:]
     private var appearance = PinAppearanceView(showsBorder: true, showsShadow: true, cornerRadius: 10)
 
     /// Content actions for the session. Window mechanics
@@ -38,19 +39,14 @@ public final class PinManager {
     public func pin(
         pngData: Data, name: String, pixelWidth: Int, pixelHeight: Int, frame: CGRect? = nil
     ) async throws -> PinRecord {
+        let placed = frame ?? defaultFrame(pixelWidth: pixelWidth, pixelHeight: pixelHeight)
         let record = try await store.add(
             displayName: name, pngData: pngData,
             pixelWidth: pixelWidth, pixelHeight: pixelHeight,
-            frame: StoredRect(
-                minX: Double(frame?.origin.x ?? 0), minY: Double(frame?.origin.y ?? 0),
-                width: Double(frame?.size.width ?? 0), height: Double(frame?.size.height ?? 0)))
-        var framed = record
-        let placed = frame ?? defaultFrame(pixelWidth: pixelWidth, pixelHeight: pixelHeight)
-        framed.frame = storedRect(placed)
-        try await store.update(framed)
-        records[framed.id] = framed
-        showWindow(for: framed, pngData: pngData)
-        return framed
+            frame: storedRect(placed))
+        records[record.id] = record
+        showWindow(for: record, pngData: pngData)
+        return record
     }
 
     /// Restores persisted pins after launch or login. Frames clamp into
@@ -137,6 +133,7 @@ public final class PinManager {
     // MARK: - Single-pin mechanics
 
     public func close(id: UUID) async {
+        persistTasks.removeValue(forKey: id)?.cancel()
         windows[id]?.close()
         windows[id] = nil
         records[id] = nil
@@ -180,9 +177,7 @@ public final class PinManager {
                 }
             },
             onGeometryChange: { [weak self] id in
-                Task { @MainActor [weak self] in
-                    await self?.persistGeometry(id: id)
-                }
+                self?.schedulePersistGeometry(id: id)
             })
         windows[record.id] = controller
         if !hidden {
@@ -201,14 +196,31 @@ public final class PinManager {
         }
     }
 
+    private func schedulePersistGeometry(id: UUID) {
+        persistTasks[id]?.cancel()
+        persistTasks[id] = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else {
+                return
+            }
+            await self?.persistGeometry(id: id)
+        }
+    }
+
     private func persistGeometry(id: UUID) async {
+        persistTasks[id] = nil
         guard var record = records[id], let window = windows[id] else {
             return
         }
-        record.frame = storedRect(window.frame)
-        record.opacity = window.opacity
-        try? await store.update(record)
+        let nextFrame = storedRect(window.frame)
+        let nextOpacity = window.opacity
+        guard record.frame != nextFrame || record.opacity != nextOpacity else {
+            return
+        }
+        record.frame = nextFrame
+        record.opacity = nextOpacity
         records[id] = record
+        try? await store.update(record)
     }
 
     private func defaultFrame(pixelWidth: Int, pixelHeight: Int) -> CGRect {

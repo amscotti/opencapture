@@ -138,4 +138,33 @@ import UniformTypeIdentifiers
             try FileDragContent(source: .file(hosted), filename: "Capture.mp4", type: .mpeg4Movie)
         }
     }
+
+    @Test func failedDragPrepareClearsPressPointWithoutRepeating() throws {
+        let view = FileDragSourceView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        view.previewImage = NSImage(size: NSSize(width: 10, height: 10))
+        var prepareCount = 0
+        view.onPrepare = {
+            prepareCount += 1
+            return nil
+        }
+        let down = try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: NSPoint(x: 10, y: 10), modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1))
+        let drag1 = try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDragged, location: NSPoint(x: 20, y: 20), modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1))
+        let drag2 = try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDragged, location: NSPoint(x: 30, y: 30), modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1))
+        view.mouseDown(with: down)
+        view.mouseDragged(with: drag1)
+        view.mouseDragged(with: drag2)
+        #expect(prepareCount == 1)
+    }
 }

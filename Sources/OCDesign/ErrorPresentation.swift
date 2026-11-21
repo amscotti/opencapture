@@ -75,14 +75,29 @@ extension View {
     )
         -> some View
     {
+        ocErrorAlert(
+            item: item,
+            onErrorRecovery: onRecovery.map { handler in
+                { _, recovery in handler(recovery) }
+            })
+    }
+
+    /// Presents the bound error and passes both the `PresentedError` and
+    /// chosen `OCError.Recovery` to the handler before clearing the item.
+    public func ocErrorAlert(
+        item: Binding<PresentedError?>,
+        onErrorRecovery: ((PresentedError, OCError.Recovery) -> Void)?
+    )
+        -> some View
+    {
         alert(item.wrappedValue?.title ?? "", isPresented: item.isPresented, presenting: item.wrappedValue) { error in
             Button(catalogText("common.ok")) {
                 item.wrappedValue = nil
             }
-            if let onRecovery, let recovery = error.recovery {
+            if let onErrorRecovery, let recovery = error.recovery {
                 Button(recoveryLabel(recovery)) {
                     item.wrappedValue = nil
-                    onRecovery(recovery)
+                    onErrorRecovery(error, recovery)
                 }
             }
             Button(catalogText("common.copyDetails")) {

@@ -20,6 +20,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingController: OnboardingWindowController?
     let commands = CommandCenter.standard()
     private var settingsWatcher: Task<Void, Never>?
+    var setupTask: Task<Void, Never>?
+    var terminationTask: Task<Void, Never>?
+    private var hasLaunched = false
+    private var pendingLaunchURLs: [URL] = []
     var menus: StatusMenuController?
 
     /// Service graph, built synchronously so the Settings scene can share
@@ -117,9 +121,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             })
         menus.build()
         self.menus = menus
-        Task {
-            await setupServices()
+        // Set servicesProvider and wire callbacks synchronously so cold-launch
+        // Services calls are never dropped before setupServices() finishes.
+        wireServices()
+        hasLaunched = true
+        setupTask = Task { [weak self] in
+            await self?.setupServices()
         }
+        if !pendingLaunchURLs.isEmpty {
+            let queued = pendingLaunchURLs
+            pendingLaunchURLs = []
+            routeIncomingURLs(queued)
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        shouldTerminateApplication(sender)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -181,6 +198,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `opencapture://` command URLs route to the URL dispatcher.
     func application(_ sender: NSApplication, open urls: [URL]) {
         _ = sender
+        guard hasLaunched else {
+            pendingLaunchURLs.append(contentsOf: urls)
+            return
+        }
         routeIncomingURLs(urls)
     }
 
@@ -250,10 +271,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         editorDocuments.reconcileRecovery()
         registerCommandHandlers()
-        await MainActor.run { [weak self] in
-            self?.wireWorkflow()
-            self?.wireStudio()
-        }
+        await wireWorkflow()
+        wireStudio()
         hotkeys.onFire = { [weak self] action in
             guard let self else {
                 return
@@ -276,7 +295,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func watchSettings() {
+    // MARK: - Singleton
+
+    /// Refuses a second instance: the running app already owns the status
+    /// item and hotkeys. Returns false when this process must exit.
+    private func ensureSingleInstance() -> Bool {
+        let currentPID = NSRunningApplication.current.processIdentifier
+        let others = NSWorkspace.shared.runningApplications.filter {
+            $0.bundleIdentifier == Bundle.main.bundleIdentifier && $0.processIdentifier != currentPID
+        }
+        if others.isEmpty {
+            return true
+        }
+        OCLog.app.info("another instance is already running; terminating this launch")
+        NSApplication.shared.terminate(nil)
+        return false
+    }
+}
+
+extension AppDelegate {
+    fileprivate func watchSettings() {
         settingsWatcher?.cancel()
         let store = settingsStore
         settingsWatcher = Task { [weak self] in
@@ -297,23 +335,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-    }
-
-    // MARK: - Singleton
-
-    /// Refuses a second instance: the running app already owns the status
-    /// item and hotkeys. Returns false when this process must exit.
-    private func ensureSingleInstance() -> Bool {
-        let currentPID = NSRunningApplication.current.processIdentifier
-        let others = NSWorkspace.shared.runningApplications.filter {
-            $0.bundleIdentifier == Bundle.main.bundleIdentifier && $0.processIdentifier != currentPID
-        }
-        if others.isEmpty {
-            return true
-        }
-        OCLog.app.info("another instance is already running; terminating this launch")
-        NSApplication.shared.terminate(nil)
-        return false
     }
 
     // MARK: - Windows

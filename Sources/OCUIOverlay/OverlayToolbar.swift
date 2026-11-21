@@ -21,6 +21,24 @@ public enum OverlayToolbarPosition {
     public static func save(_ offset: CGSize) {
         UserDefaults.standard.set(["w": offset.width, "h": offset.height], forKey: key)
     }
+
+    /// Clamps a toolbar drag offset so the toolbar remains inside `containerSize`
+    /// with a margin on every edge.
+    public static func clamped(_ offset: CGSize, toolbarSize: CGSize, containerSize: CGSize?) -> CGSize {
+        guard let containerSize, containerSize.width > 0, containerSize.height > 0,
+            toolbarSize.width > 0, toolbarSize.height > 0
+        else {
+            return offset
+        }
+        let margin = OCDesignTokens.Geometry.paddingS
+        let bottomPadding = OCDesignTokens.Geometry.paddingL * 2
+        let maxHorizontal = max(0, (containerSize.width - toolbarSize.width) / 2 - margin)
+        let minVertical = min(0, margin + toolbarSize.height + bottomPadding - containerSize.height)
+        let maxVertical = max(0, bottomPadding - margin)
+        return CGSize(
+            width: min(max(offset.width, -maxHorizontal), maxHorizontal),
+            height: min(max(offset.height, minVertical), maxVertical))
+    }
 }
 
 /// HUD-material background for floating overlay chrome. The HUD surface
@@ -43,8 +61,10 @@ public struct HUDBackground: NSViewRepresentable {
 /// Capture toolbar: mode chips, size presets, refine toggle, close.
 public struct OverlayToolbar: View {
     @Bindable var model: SelectionModel
+    let containerSize: CGSize?
     @State private var dragOffset = OverlayToolbarPosition.load()
     @State private var dragBase: CGSize?
+    @State private var toolbarSize = CGSize(width: 420, height: 48)
     @State private var showingExactSize = false
     @State private var exactWidth = "800"
     @State private var exactHeight = "600"
@@ -52,8 +72,9 @@ public struct OverlayToolbar: View {
     @State private var ratioWidth = "16"
     @State private var ratioHeight = "9"
 
-    public init(model: SelectionModel) {
+    public init(model: SelectionModel, containerSize: CGSize? = nil) {
         self.model = model
+        self.containerSize = containerSize
     }
 
     public var body: some View {
@@ -73,6 +94,19 @@ public struct OverlayToolbar: View {
         .background(HUDBackground())
         .clipShape(RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusL))
         .ocShadow(OCDesignTokens.Shadow.toolbar)
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear {
+                        toolbarSize = proxy.size
+                        dragOffset = clampedOffset(dragOffset)
+                    }
+                    .onChange(of: proxy.size) { _, next in
+                        toolbarSize = next
+                        dragOffset = clampedOffset(dragOffset)
+                    }
+            }
+        )
         .offset(dragOffset)
         .gesture(toolbarDrag)
         .accessibilityElement(children: .contain)
@@ -199,21 +233,40 @@ public struct OverlayToolbar: View {
         .keyboardShortcut(.cancelAction)
     }
 
+    private var resolvedContainerSize: CGSize? {
+        if let containerSize {
+            return containerSize
+        }
+        let activeDisplay =
+            model.displays.first { $0.displayID == model.hoverDisplayID }
+            ?? model.displays.first { $0.isMain }
+            ?? model.displays.first
+        return activeDisplay?.frame.size
+    }
+
+    private func clampedOffset(_ offset: CGSize) -> CGSize {
+        OverlayToolbarPosition.clamped(
+            offset, toolbarSize: toolbarSize, containerSize: resolvedContainerSize)
+    }
+
     private var toolbarDrag: some Gesture {
         DragGesture()
             .onChanged { value in
                 // The persisted offset is the gesture base: load it once
                 // per drag, not on every change event.
                 if dragBase == nil {
-                    dragBase = OverlayToolbarPosition.load()
+                    dragBase = clampedOffset(OverlayToolbarPosition.load())
                 }
                 let base = dragBase ?? .zero
-                dragOffset = CGSize(
-                    width: base.width + value.translation.width,
-                    height: base.height + value.translation.height)
+                dragOffset = clampedOffset(
+                    CGSize(
+                        width: base.width + value.translation.width,
+                        height: base.height + value.translation.height))
             }
             .onEnded { _ in
-                OverlayToolbarPosition.save(dragOffset)
+                let clamped = clampedOffset(dragOffset)
+                dragOffset = clamped
+                OverlayToolbarPosition.save(clamped)
                 dragBase = nil
             }
     }

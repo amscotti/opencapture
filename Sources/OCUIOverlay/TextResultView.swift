@@ -90,7 +90,7 @@ public struct TextResultView: View {
                 Text(OCOverlayStrings.textResultCodes)
                     .font(OCDesignTokens.Font.caption)
                     .foregroundStyle(.secondary)
-                ForEach(model.qrPayloads, id: \.self) { payload in
+                ForEach(Array(model.qrPayloads.enumerated()), id: \.offset) { _, payload in
                     HStack {
                         Text(payload)
                             .lineLimit(1)
@@ -106,7 +106,7 @@ public struct TextResultView: View {
                 Text(OCOverlayStrings.textResultLinks)
                     .font(OCDesignTokens.Font.caption)
                     .foregroundStyle(.secondary)
-                ForEach(model.links, id: \.url) { link in
+                ForEach(Array(model.links.enumerated()), id: \.offset) { _, link in
                     Button {
                         onOpenLink(link.url)
                     } label: {
@@ -118,7 +118,7 @@ public struct TextResultView: View {
             HStack {
                 Spacer()
                 Button(OCOverlayStrings.textResultClose, action: onClose)
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(.cancelAction)
             }
         }
         .padding(OCDesignTokens.Geometry.paddingL)

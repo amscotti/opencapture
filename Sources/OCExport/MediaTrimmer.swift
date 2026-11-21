@@ -29,11 +29,28 @@ public enum MediaTrimmer {
         let range = CMTimeRange(
             start: CMTime(seconds: start, preferredTimescale: 600),
             duration: CMTime(seconds: clampedEnd - start, preferredTimescale: 600))
+        if await isPresetCompatible(AVAssetExportPresetPassthrough, asset: asset, fileType: .mp4),
+            let passthrough = AVAssetExportSession(
+                asset: asset, presetName: AVAssetExportPresetPassthrough)
+        {
+            passthrough.outputURL = destination
+            passthrough.outputFileType = .mp4
+            passthrough.timeRange = range
+            do {
+                try await runExport(session: passthrough, progress: progress, isCancelled: isCancelled)
+                return
+            } catch let error as OCError where error.code == .recordingCancelled {
+                throw error
+            } catch {
+                if isCancelled?() == true {
+                    throw OCError(code: .recordingCancelled, details: ["stage": "trim"])
+                }
+                try? FileManager.default.removeItem(at: destination)
+            }
+        }
         guard
             let session = AVAssetExportSession(
-                asset: asset,
-                presetName: AVAssetExportPresetPassthrough)
-                ?? AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality)
+                asset: asset, presetName: AVAssetExportPresetHighestQuality)
         else {
             throw OCError(code: .trimFailed, details: ["reason": "no-export-session"])
         }
@@ -43,54 +60,89 @@ public enum MediaTrimmer {
         try await runExport(session: session, progress: progress, isCancelled: isCancelled)
     }
 
+    private static func isPresetCompatible(
+        _ preset: String, asset: AVAsset, fileType: AVFileType
+    ) async -> Bool {
+        await withCheckedContinuation { continuation in
+            AVAssetExportSession.determineCompatibility(
+                ofExportPreset: preset, with: asset, outputFileType: fileType
+            ) { compatible in
+                continuation.resume(returning: compatible)
+            }
+        }
+    }
+
     private static func runExport(
         session: AVAssetExportSession,
         progress: (@Sendable (Double) -> Void)?,
         isCancelled: (@Sendable () -> Bool)?
     ) async throws {
-        // Progress/cancel polling runs in a task loop: Timer-based
-        // polling would need a runloop on the calling thread. The
-        // box carries the non-Sendable session across the boundary;
-        // all access stays on this task plus the session's own queue.
         let boxed = ExportSessionBox(session: session)
-        let poll = Task {
-            while boxed.session.status == .exporting || boxed.session.status == .waiting {
-                progress?(Double(boxed.session.progress))
-                if isCancelled?() == true {
-                    boxed.session.cancelExport()
-                }
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-        }
+        let poll = PollTaskBox()
         defer { poll.cancel() }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             boxed.session.exportAsynchronously {
-                switch boxed.session.status {
-                case .completed:
-                    progress?(1)
-                    continuation.resume()
-                case .cancelled:
-                    if let url = boxed.session.outputURL {
-                        try? FileManager.default.removeItem(at: url)
-                    }
-                    continuation.resume(
-                        throwing: OCError(code: .recordingCancelled, details: ["stage": "trim"]))
-                case .failed, .unknown:
-                    if let url = boxed.session.outputURL {
-                        try? FileManager.default.removeItem(at: url)
-                    }
-                    let code = (boxed.session.error as NSError?)?.code ?? 0
-                    continuation.resume(
-                        throwing: OCError(
-                            code: .trimFailed, recovery: .retry, details: ["code": String(code)]))
-                case .exporting, .waiting:
-                    continuation.resume(
-                        throwing: OCError(code: .internalInvariant, details: ["stage": "trim-state"]))
-                @unknown default:
-                    continuation.resume(
-                        throwing: OCError(code: .internalInvariant, details: ["stage": "trim-unknown"]))
-                }
+                poll.cancel()
+                handleExportCompletion(
+                    session: boxed.session, progress: progress, continuation: continuation)
             }
+            startExportPoll(poll, session: boxed, progress: progress, isCancelled: isCancelled)
+        }
+    }
+
+    private static func startExportPoll(
+        _ poll: PollTaskBox,
+        session boxed: ExportSessionBox,
+        progress: (@Sendable (Double) -> Void)?,
+        isCancelled: (@Sendable () -> Bool)?
+    ) {
+        poll.start {
+            while !Task.isCancelled {
+                let status = boxed.session.status
+                if status == .completed || status == .cancelled || status == .failed {
+                    return
+                }
+                if status == .exporting || status == .waiting {
+                    progress?(Double(boxed.session.progress))
+                }
+                if isCancelled?() == true {
+                    boxed.session.cancelExport()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+    }
+
+    private static func handleExportCompletion(
+        session: AVAssetExportSession,
+        progress: (@Sendable (Double) -> Void)?,
+        continuation: CheckedContinuation<Void, Error>
+    ) {
+        switch session.status {
+        case .completed:
+            progress?(1)
+            continuation.resume()
+        case .cancelled:
+            if let url = session.outputURL {
+                try? FileManager.default.removeItem(at: url)
+            }
+            continuation.resume(
+                throwing: OCError(code: .recordingCancelled, details: ["stage": "trim"]))
+        case .failed, .unknown:
+            if let url = session.outputURL {
+                try? FileManager.default.removeItem(at: url)
+            }
+            let code = (session.error as NSError?)?.code ?? 0
+            continuation.resume(
+                throwing: OCError(
+                    code: .trimFailed, recovery: .retry, details: ["code": String(code)]))
+        case .exporting, .waiting:
+            continuation.resume(
+                throwing: OCError(code: .internalInvariant, details: ["stage": "trim-state"]))
+        @unknown default:
+            continuation.resume(
+                throwing: OCError(code: .internalInvariant, details: ["stage": "trim-unknown"]))
         }
     }
 
@@ -148,6 +200,30 @@ private final class ExportSessionBox: @unchecked Sendable {
 
     init(session: AVAssetExportSession) {
         self.session = session
+    }
+}
+
+/// Manages the lifecycle of the export polling task across callback boundaries.
+private final class PollTaskBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: Task<Void, Never>?
+    private var cancelled = false
+
+    func start(_ work: @escaping @Sendable () async -> Void) {
+        lock.withLock {
+            guard !cancelled else { return }
+            task = Task { await work() }
+        }
+    }
+
+    func cancel() {
+        let pending: Task<Void, Never>? = lock.withLock {
+            cancelled = true
+            let current = task
+            task = nil
+            return current
+        }
+        pending?.cancel()
     }
 }
 

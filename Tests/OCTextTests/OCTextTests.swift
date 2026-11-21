@@ -254,6 +254,23 @@ enum CorpusRecord {
         #expect(!recognized.fullText(keepLineBreaks: false).contains("\n"))
     }
 
+    @Test func readingOrderSeparatesCloseRowsOnTallCanvasesByLineHeight() {
+        // Simulates a 16,000px tall scrolling capture where two rows are
+        // 0.002 normalized units apart (32px), well under the old 0.01 threshold.
+        let blocks = [
+            RecognizedTextBlock(
+                bounds: CGRect(x: 0.5, y: 0.102, width: 0.2, height: 0.0015), text: "row2-right", confidence: 1),
+            RecognizedTextBlock(
+                bounds: CGRect(x: 0.1, y: 0.100, width: 0.2, height: 0.0015), text: "row1-left", confidence: 1),
+            RecognizedTextBlock(
+                bounds: CGRect(x: 0.1, y: 0.102, width: 0.2, height: 0.0015), text: "row2-left", confidence: 1),
+            RecognizedTextBlock(
+                bounds: CGRect(x: 0.5, y: 0.1002, width: 0.2, height: 0.0015), text: "row1-right", confidence: 1),
+        ]
+        let ordered = VisionTextRecognizer.readingOrder(blocks)
+        #expect(ordered.map(\.text) == ["row1-left", "row1-right", "row2-left", "row2-right"])
+    }
+
     private func stack(_ top: CGImage, _ bottom: CGImage) -> CGImage? {
         let width = max(top.width, bottom.width)
         let height = top.height + bottom.height
