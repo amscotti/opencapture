@@ -2,12 +2,12 @@
 
 ## Setup
 
-1. Install the Xcode release in [Tools/expected-versions.env](Tools/expected-versions.env) and [mise](https://mise.jdx.dev).
+1. Install Xcode (minimum version in [Tools/expected-versions.env](Tools/expected-versions.env); CI runs `Tools/doctor.sh --strict` against that exact pin) and [mise](https://mise.jdx.dev).
 2. `mise install && mise run bootstrap`
 3. `mise run verify` — everything must be green before you start.
 4. `mise run run` — launches the app from a local Debug build.
 
-Tool versions live in `mise.toml` and `Tools/expected-versions.env`. Never hand-install a different XcodeGen/SwiftLint/xcbeautify and never commit version lists anywhere else.
+Tool versions live in `mise.toml` and `Tools/expected-versions.env`; never commit duplicate version lists elsewhere. If you do not use `mise`, install the same tool versions via Homebrew (`brew install xcodegen swiftlint xcbeautify`), run `xcodegen generate`, and build via `Tools/build-app.sh` or `xcodebuild`. See [docs/guide/install.md](docs/guide/install.md#without-mise-homebrew--direct-tools).
 
 ## How work lands
 

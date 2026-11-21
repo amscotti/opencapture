@@ -1,8 +1,7 @@
 # Roadmap seeds (post-1.0 candidates)
 
-Owner decision queue, not commitments. Each needs its own scope
-decision, plan amendment, and ADR before work starts. Source:
-plan Appendix C, restated as trackable seeds.
+Owner decision queue, not commitments. Each item needs a scope
+decision and documented design review before work starts.
 
 ## Automation
 
@@ -17,7 +16,7 @@ plan Appendix C, restated as trackable seeds.
 - **History search**: full-text over titles/apps and local OCR
   text of screenshots.
 - **Additional export formats**: TIFF/PDF export, WebM research
-  (each needs a codec/format ADR like ADR-0014).
+  (each needs a codec/format design review).
 - **Image compression refinements** beyond the v1 quality
   controls (IO-01 stays the contract).
 - **Native HDR export** and a portable single-file project /
@@ -35,13 +34,13 @@ plan Appendix C, restated as trackable seeds.
 
 ## Distribution and platform
 
-- **Developer ID signing + notarization** (separate ADR; v1 is
-  ad-hoc-signed and unnotarized by decision).
+- **Developer ID signing + notarization** (v1 is ad-hoc-signed and
+  unnotarized by design).
 - **Share-menu extension** (sandboxed target + signing/handoff
   design; v1 ships in-process Services only).
-- **Homebrew cask** (separate distribution ADR).
+- **Homebrew cask** (packaged distribution work).
 - **Additional architecture support / performance work** guided
-  by field reports (Intel scope stays a D-03 decision).
+  by field reports (v1 is Apple-silicon-only).
 
 ## Extensibility (research)
 

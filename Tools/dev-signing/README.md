@@ -12,8 +12,9 @@ Tools/dev-signing/list-identities.sh
 ```
 
 Expected on a host without certificates: `0 valid identities found`.
-The app builds and runs ad-hoc signed; see ADR-0006 for why ad-hoc is
-not assumed to persist TCC grants across rebuilds.
+The app builds and runs ad-hoc signed; ad-hoc code signatures derive a
+unique CDHash on each build, so TCC grants are not assumed to persist
+across rebuilds.
 
 ## Create a development signing identity (recipe, needs Apple Developer membership)
 
@@ -23,8 +24,8 @@ not assumed to persist TCC grants across rebuilds.
    shows `Apple Development: <name> (<TEAMID>)`.
 3. Record the identity name in your local (uncommitted) notes — never in
    the repo — and pass it explicitly to any signed build. The repo's
-   `CODE_SIGN_IDENTITY` stays ad-hoc until ADR-0006 accepts a stable
-   identity from measured evidence.
+   `CODE_SIGN_IDENTITY` stays ad-hoc (`-`) until a stable development
+   signing identity workflow is adopted from measured evidence.
 
 No self-signed CA recipe is given: self-signed certificates do not
 improve TCC behavior over ad-hoc and only add trust-store risk.
@@ -48,7 +49,7 @@ Valid services for this app: `ScreenCapture`, `Microphone`, `Camera`,
 state through the app's onboarding statuses and the real capture path,
 not by reading TCC databases.
 
-## Rebuild-persistence comparison (feeds ADR-0006)
+## Rebuild-persistence comparison
 
 1. On the test account, grant Screen Recording to the Debug build.
 2. Rebuild (`mise run build-app`), relaunch, re-check status.

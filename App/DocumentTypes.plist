@@ -93,6 +93,10 @@
 			<array>
 				<string>NSFilenamesPboardType</string>
 			</array>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.image</string>
+			</array>
 			<key>NSSendTypes</key>
 			<array>
 				<string>NSFilenamesPboardType</string>
@@ -109,6 +113,10 @@
 			<key>NSPasteboardTypes</key>
 			<array>
 				<string>NSFilenamesPboardType</string>
+			</array>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.image</string>
 			</array>
 			<key>NSSendTypes</key>
 			<array>

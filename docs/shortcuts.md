@@ -1,7 +1,7 @@
 # Shortcut reference
 
 <!-- shortcuts:begin -->
-> Generated from the live command registry at 71c06c3 — do not
+> Generated from the live command registry — do not
 > hand-edit this region. Run `python3 Tools/generate-shortcuts.py` after
 > registry changes; notes carry forward keyed by action ID.
 
@@ -64,7 +64,7 @@ panels, or contextual shortcuts; availability matches the registry.
 |---|---|---|
 | ⌘, | Open Settings | Menus |
 | ⌘Q | Quit OpenCapture | Menus |
-| ⌘W | Close window | Settings / onboarding windows |
+| ⌘W | Close active window | App windows |
 | Esc | Cancel recorder capture / innermost layer | Recorder, dialogs |
 | Delete (in recorder) | Clear the binding | Shortcut recorder |
 | Standard edit keys (⌘Z/X/C/V/A) | Undo, cut, copy, paste, select all | Text fields via the Edit menu |
@@ -103,7 +103,8 @@ panels, or contextual shortcuts; availability matches the registry.
 | ⇧← / ⇧→ | Seek 1s back / forward | Studio timeline (never inside text editing) |
 | ← / → on a focused trim handle | Nudge that boundary one frame | Studio timeline |
 | ⌘B | Split segment at playhead | Studio menu + timeline |
-| ⌘S | Save project | File menu + Studio toolbar |
+| ⌘S | Save project | File menu + Editor / Studio |
+| ⇧⌘S | Export flattened image | Editor (File → Export Image…) |
 | ⌘E | Open export | File → Export Movie… + Studio toolbar |
 | Esc | Cancel the export or dismiss idle export controls | Studio export controls |
 | ⌘Z / ⇧⌘Z | Undo / redo edit | Studio window (Edit menu) |

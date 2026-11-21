@@ -7,15 +7,30 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-mise run generate
+if command -v mise >/dev/null 2>&1; then
+  mise run generate
+else
+  xcodegen generate
+  xcodebuild -project OpenCapture.xcodeproj -list | tee /dev/stderr | grep "OpenCapture" >/dev/null
+fi
 
-xcodebuild \
-  -project OpenCapture.xcodeproj \
-  -scheme OpenCapture \
-  -configuration Debug \
-  -destination 'platform=macOS' \
-  -derivedDataPath "$ROOT/build/DerivedData" \
-  build | xcbeautify
+if command -v xcbeautify >/dev/null 2>&1; then
+  xcodebuild \
+    -project OpenCapture.xcodeproj \
+    -scheme OpenCapture \
+    -configuration Debug \
+    -destination 'platform=macOS' \
+    -derivedDataPath "$ROOT/build/DerivedData" \
+    build | xcbeautify
+else
+  xcodebuild \
+    -project OpenCapture.xcodeproj \
+    -scheme OpenCapture \
+    -configuration Debug \
+    -destination 'platform=macOS' \
+    -derivedDataPath "$ROOT/build/DerivedData" \
+    build
+fi
 
 APP_PATH="$(xcodebuild \
   -project OpenCapture.xcodeproj \

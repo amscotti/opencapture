@@ -1,10 +1,10 @@
-#!/bin/sh
+#!/bin/bash
 # probe-disk-full: mount a tiny full volume and run DiskFullTests against it.
 # Evidence probe for the release robustness gate; not part of `verify`
 # (it mounts a disk image). Exit 0 passes, anything else fails.
-set -eu
+set -euo pipefail
 
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 VOLUME_NAME="OCFULL"
 DMG="$ROOT/build/ocfull.dmg"
 MOUNT="/Volumes/$VOLUME_NAME"
