@@ -32,6 +32,6 @@ import Testing
         let referenceURL = try #require(Bundle.module.url(forResource: name, withExtension: "png"))
         let reference = try #require(TestGradient.image(fromPNG: Data(contentsOf: referenceURL)))
         let result = try #require(TestImageComparator.compare(image, reference, tolerance: 2))
-        #expect(result.differingPixelFraction <= 0.001, "ANN-02: arrow proportions changed")
+        #expect(result.differingPixelFraction == 0, "ANN-02: arrow proportions changed")
     }
 }

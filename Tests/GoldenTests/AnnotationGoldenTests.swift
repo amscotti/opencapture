@@ -143,6 +143,15 @@ import Testing
             Issue.record("reorient command failed")
             return
         }
+        // 90 CW moves BL(blue)->TL, TL(red)->TR, BR(white)->BL, TR(green)->BR.
+        let topLeft = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 10, pointY: 10))
+        let topRight = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 42, pointY: 6))
+        let bottomLeft = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 10, pointY: 54))
+        let bottomRight = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 38, pointY: 54))
+        #expect(topLeft.blue > 220 && topLeft.red < 30 && topLeft.green < 30)
+        #expect(topRight.red > 220 && topRight.green < 30 && topRight.blue < 30)
+        #expect(bottomLeft.red > 220 && bottomLeft.green > 220 && bottomLeft.blue > 220)
+        #expect(bottomRight.green > 220 && bottomRight.red < 30 && bottomRight.blue < 30)
         try Self.check(rendered, reference: "annotation-reorient-cw")
     }
 

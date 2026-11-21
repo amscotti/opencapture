@@ -1,8 +1,9 @@
 import AppKit
 import CoreGraphics
 import Foundation
-import OCPlatform
 import Testing
+
+@testable import OCPlatform
 
 // Serialized: both tests clear and read the shared general
 // pasteboard, so parallel execution interleaves and flakes.
@@ -54,19 +55,58 @@ import Testing
     }
 }
 
+private final class SoundPlayRecorder: @unchecked Sendable {
+    var played: [String] = []
+}
+
 @Suite struct SoundServiceTests {
-    @Test func resolvesWithoutCrashing() {
-        // A name is expected on a normal Mac, but headless runners may
-        // resolve none; either way the call must not crash.
-        _ = SoundService().resolveSoundName()
+    @Test func resolvesInCandidateOrderOrNilWhenMissing() {
+        let live = SoundService().resolveSoundName()
+        #expect(live == nil || SoundService.candidates.contains(live ?? ""))
+
+        let fallback = SoundService(hasSound: { $0 == "Pop" }, playNamed: { _ in true })
+        #expect(fallback.resolveSoundName() == "Pop")
+
+        let preferred = SoundService(hasSound: { $0 == "Grab" || $0 == "Tink" }, playNamed: { _ in true })
+        #expect(preferred.resolveSoundName() == "Grab")
+
+        let none = SoundService(hasSound: { _ in false }, playNamed: { _ in true })
+        #expect(none.resolveSoundName() == nil)
     }
 
-    @Test func playIsFireAndForget() {
-        SoundService().playCaptureSound()
-    }
+    @Test func playCaptureAndTickPlayExpectedSoundsOnceOrNoOp() {
+        let recorder = SoundPlayRecorder()
+        let bothAvailable = SoundService(
+            hasSound: { $0 == "Grab" || $0 == "Tink" },
+            playNamed: {
+                recorder.played.append($0)
+                return true
+            }
+        )
+        bothAvailable.playCaptureSound()
+        bothAvailable.playTickSound()
+        #expect(recorder.played == ["Grab", "Tink"])
 
-    @Test func tickIsFireAndForget() {
-        SoundService().playTickSound()
+        let popOnly = SoundService(
+            hasSound: { $0 == "Pop" },
+            playNamed: {
+                recorder.played.append($0)
+                return true
+            }
+        )
+        popOnly.playTickSound()
+        #expect(recorder.played == ["Grab", "Tink", "Pop"])
+
+        let silent = SoundService(
+            hasSound: { _ in false },
+            playNamed: {
+                recorder.played.append($0)
+                return true
+            }
+        )
+        silent.playCaptureSound()
+        silent.playTickSound()
+        #expect(recorder.played.count == 3)
     }
 }
 

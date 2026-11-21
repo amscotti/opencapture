@@ -69,6 +69,8 @@
                 try checkpoint("pin-history", records: records, dir: resultDir)
                 records.append(try await pinHistoryCase(image: image, display: display, resultDir: resultDir))
                 records = try await documentCases(records: records, image: image, resultDir: resultDir)
+                records = try await orchestrationCases(
+                    records: records, display: display, image: image, resultDir: resultDir)
                 let passed = records.allSatisfy(\.passed)
                 try write(
                     Result(status: passed ? "passed" : "failed", activeCase: nil, reason: nil, cases: records),
@@ -236,7 +238,7 @@
             try? await Task.sleep(for: .milliseconds(400))
         }
 
-        private static func checkpoint(_ name: String, records: [CaseRecord], dir: URL) throws {
+        static func checkpoint(_ name: String, records: [CaseRecord], dir: URL) throws {
             try write(Result(status: "running", activeCase: name, reason: nil, cases: records), to: dir)
         }
 

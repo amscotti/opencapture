@@ -9,8 +9,8 @@ import Testing
 @Suite struct SeedGradientTests {
     private static let width = 256
     private static let height = 256
-    private static let tolerance: UInt8 = 2
-    private static let maxDifferingFraction = 0.001
+    private static let tolerance: UInt8 = 0
+    private static let maxDifferingFraction = 0.0
 
     @Test func gradientRendersDeterministically() throws {
         let actual = try #require(TestGradient.render(pixelWidth: Self.width, pixelHeight: Self.height))

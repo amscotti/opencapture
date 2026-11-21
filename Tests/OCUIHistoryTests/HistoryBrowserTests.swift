@@ -10,6 +10,10 @@ private final class RenameRecorder: @unchecked Sendable {
     var renamed: [(HistoryEntry, String)] = []
 }
 
+private final class RefreshCounter: @unchecked Sendable {
+    var didReload = false
+}
+
 private func entry(
     name: String, kind: HistoryItemKind = .screenshot, capturedAt: Date = Date()
 ) -> HistoryEntry {
@@ -123,17 +127,35 @@ private func entry(
         #expect(model.renamingID == nil)
     }
 
-    @Test @MainActor func renameActionReceivesTrimmedName() async {
+    @Test @MainActor func commitRenameTrimsWhitespaceAndRefreshes() async {
         let recorder = RenameRecorder()
+        let refreshed = RefreshCounter()
+        let target = entry(name: "old")
+        let renamedEntry = entry(name: "new")
         let model = HistoryBrowserModel(
             actions: HistoryBrowserActions(
-                rename: { recorder.renamed.append(($0, $1)) }
+                reload: {
+                    refreshed.didReload = true
+                    return [renamedEntry]
+                },
+                rename: { entry, name in
+                    recorder.renamed.append((entry, name))
+                }
             ))
-        let target = entry(name: "old")
-        await model.actions.rename(target, "new")
+        model.entries = [target]
+        model.beginRename(target)
+        model.renameText = "  new \n"
+        model.commitRename()
+        #expect(model.renamingID == nil)
+        for _ in 0..<100
+        where recorder.renamed.isEmpty || !refreshed.didReload || model.entries.first?.displayName != "new" {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
         #expect(recorder.renamed.count == 1)
         #expect(recorder.renamed.first?.0.id == target.id)
         #expect(recorder.renamed.first?.1 == "new")
+        #expect(refreshed.didReload)
+        #expect(model.entries.first?.displayName == "new")
     }
 
     @Test @MainActor func renameIgnoresEmptyAndUnchanged() {

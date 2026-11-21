@@ -58,21 +58,41 @@ public protocol DisplayProvider: Sendable {
 
 /// Live `NSScreen`-backed display provider.
 public struct NSScreenDisplayProvider: DisplayProvider {
+    struct RawScreen: Sendable {
+        var displayID: UInt32?
+        var frame: CGRect
+        var visibleFrame: CGRect
+        var scale: CGFloat
+        var safeAreaTopPoints: CGFloat
+    }
+
     public init() {}
 
     public func currentSnapshots() -> [DisplaySnapshot] {
-        let screens = NSScreen.screens
+        let screens = NSScreen.screens.map { screen in
+            RawScreen(
+                displayID: Self.screenNumber(screen),
+                frame: screen.frame,
+                visibleFrame: screen.visibleFrame,
+                scale: screen.backingScaleFactor,
+                safeAreaTopPoints: screen.safeAreaInsets.top
+            )
+        }
+        return Self.makeSnapshots(from: screens)
+    }
+
+    static func makeSnapshots(from screens: [RawScreen]) -> [DisplaySnapshot] {
         // Global AppKit↔Quartz conversion is anchored to the primary
         // desktop origin, not the screen currently holding keyboard focus.
-        let mainNumber = screens.first.flatMap(Self.screenNumber)
+        let mainNumber = screens.first?.displayID
         return screens.map { screen in
-            let number = Self.screenNumber(screen) ?? 0
+            let number = screen.displayID ?? 0
             return DisplaySnapshot(
                 displayID: number,
                 frame: screen.frame,
-                scale: screen.backingScaleFactor,
+                scale: screen.scale,
                 isMain: number == mainNumber,
-                safeAreaTopPoints: screen.safeAreaInsets.top,
+                safeAreaTopPoints: screen.safeAreaTopPoints,
                 visibleFrame: screen.visibleFrame
             )
         }

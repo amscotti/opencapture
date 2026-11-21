@@ -39,7 +39,13 @@
             if let pid = try? JSONEncoder().encode(ProcessInfo.processInfo.processIdentifier) {
                 try? pid.write(to: resultDir.appendingPathComponent("pid.json"), options: .atomic)
             }
-            let permission = SystemPermissionBackend().query(.screenRecording)
+            let backend = SystemPermissionBackend()
+            var permission = backend.query(.screenRecording)
+            if permission == .requestNeeded,
+                ProcessInfo.processInfo.environment["OC_REQUEST_CAPTURE_PERMISSION"] == "1"
+            {
+                permission = await backend.request(.screenRecording)
+            }
             guard permission == .granted else {
                 write(blockedResult(reason: "screen recording not granted", permission: permission), to: resultDir)
                 return 2

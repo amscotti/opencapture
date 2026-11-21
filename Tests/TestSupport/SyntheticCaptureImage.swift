@@ -63,29 +63,39 @@ public enum SyntheticCaptureImage {
         return context.makeImage()
     }
 
-    /// Reads one pixel (top-left-origin coordinates) as 8-bit RGBA.
-    /// Returns nil for unsupported layouts or out-of-bounds reads.
+    /// Reads one pixel (top-left-origin coordinates) normalized to 8-bit
+    /// premultiplied sRGB RGBA. Returns nil for out-of-bounds reads or
+    /// unreadable images.
     public static func pixel(_ image: CGImage, pointX: Int, pointY: Int) -> TestPixel? {
         guard pointX >= 0, pointY >= 0, pointX < image.width, pointY < image.height,
-            let provider = image.dataProvider,
-            let data = provider.data as Data?,
-            image.bitsPerComponent == 8, image.bitsPerPixel == 32
+            let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+            let cropped = image.cropping(to: CGRect(x: pointX, y: pointY, width: 1, height: 1))
         else {
             return nil
         }
-        // Data row 0 is the top row for these constructed images.
-        let offset = pointY * image.bytesPerRow + pointX * 4
-        guard offset + 3 < data.count else {
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let rendered = rgba.withUnsafeMutableBytes { buffer in
+            guard
+                let context = CGContext(
+                    data: buffer.baseAddress,
+                    width: 1,
+                    height: 1,
+                    bitsPerComponent: 8,
+                    bytesPerRow: 4,
+                    space: colorSpace,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                )
+            else {
+                return false
+            }
+            context.interpolationQuality = .none
+            context.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return true
+        }
+        guard rendered else {
             return nil
         }
-        return data.withUnsafeBytes { raw in
-            TestPixel(
-                red: raw.load(fromByteOffset: offset, as: UInt8.self),
-                green: raw.load(fromByteOffset: offset + 1, as: UInt8.self),
-                blue: raw.load(fromByteOffset: offset + 2, as: UInt8.self),
-                alpha: raw.load(fromByteOffset: offset + 3, as: UInt8.self)
-            )
-        }
+        return TestPixel(red: rgba[0], green: rgba[1], blue: rgba[2], alpha: rgba[3])
     }
 }
 

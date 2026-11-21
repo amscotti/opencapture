@@ -9,8 +9,8 @@ import Testing
 /// composed content+shadow output. Record mode (`OC_RECORD_GOLDENS=1`)
 /// rewrites references from the current renderer; CI never records.
 @Suite struct BackgroundGoldenTests {
-    private static let tolerance: UInt8 = 2
-    private static let maxDifferingFraction = 0.001
+    private static let tolerance: UInt8 = 0
+    private static let maxDifferingFraction = 0.0
 
     @Test func linearDesignMatchesReference() throws {
         try Self.checkDesign(id: "linear-dusk", reference: "background-linear-dusk")
@@ -39,6 +39,18 @@ import Testing
             fill: .library(designID: "linear-dusk"), padding: 24,
             contentCornerRadius: 8, shadowRadius: 16, shadowOpacity: 0.4, shadowOffsetY: 6)
         let rendered = try #require(BackgroundRenderer.compose(content: content, style: style))
+        let unshadowed = try #require(
+            BackgroundRenderer.compose(
+                content: content,
+                style: BackgroundStyle(
+                    fill: .library(designID: "linear-dusk"), padding: 24,
+                    contentCornerRadius: 8, shadowRadius: 0, shadowOpacity: 0, shadowOffsetY: 0)))
+        let shadowProbe = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 56, pointY: 76))
+        let cleanProbe = try #require(SyntheticCaptureImage.pixel(unshadowed, pointX: 56, pointY: 76))
+        #expect(
+            shadowProbe.red < cleanProbe.red || shadowProbe.green < cleanProbe.green
+                || shadowProbe.blue < cleanProbe.blue,
+            "rounded-corner shadow must cast outside content bounds")
         try Self.check(rendered, reference: "background-composed")
     }
 

@@ -251,4 +251,30 @@ import Testing
         try stack.undo(on: &mutable)
         #expect(stack.redoLabel == "Add Arrow")
     }
+
+    @Test func addImageCommandRoundTripsAssetAndObject() throws {
+        var document = try AnnotationFixtures.document()
+        var stack = CommandStack()
+        let sticker = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 0.2, green: 0.8, blue: 0.3))
+        let placed = AnnotationObject.image(
+            id: UUID(),
+            object: ImageObject(
+                assetName: "assets/sticker.png",
+                rect: CodableRect(CGRect(x: 8, y: 8, width: 16, height: 16))
+            )
+        )
+        let command = AddImageCommand(assetName: "assets/sticker.png", asset: sticker, object: placed)
+        #expect(command.label == "Add Image")
+        try stack.perform(command, on: &document)
+        #expect(document.objects == [placed])
+        #expect(document.imageAssets["assets/sticker.png"] != nil)
+
+        try stack.undo(on: &document)
+        #expect(document.objects.isEmpty)
+        #expect(document.imageAssets["assets/sticker.png"] == nil)
+
+        try stack.redo(on: &document)
+        #expect(document.objects == [placed])
+        #expect(document.imageAssets["assets/sticker.png"] != nil)
+    }
 }

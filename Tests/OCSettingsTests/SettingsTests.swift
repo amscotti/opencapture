@@ -131,6 +131,28 @@ import Testing
         let decoded = try JSONDecoder().decode(StoredHotkey.self, from: JSONEncoder().encode(hotkey))
         #expect(decoded == hotkey)
     }
+
+    @Test func userDefaultsBackendPersistsAcrossStoreInstances() async throws {
+        let suite = "opencapture.test.settings.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let writer = SettingsStore(backend: UserDefaultsSettingsBackend(defaults: defaults, key: "prefs.v1"))
+        await writer.reload()
+        try await writer.update {
+            $0.soundsEnabled = false
+            $0.urlsEnabled = true
+            $0.hotkeys = ["app.showSettings": StoredHotkey(keyCode: 44, modifiers: 0x300)]
+        }
+
+        let reader = SettingsStore(backend: UserDefaultsSettingsBackend(defaults: defaults, key: "prefs.v1"))
+        await reader.reload()
+        let loaded = await reader.current()
+        #expect(loaded.soundsEnabled == false)
+        #expect(loaded.urlsEnabled == true)
+        #expect(loaded.hotkeys["app.showSettings"] == StoredHotkey(keyCode: 44, modifiers: 0x300))
+        #expect(await reader.loadError == nil)
+    }
 }
 
 private actor FailingBackend: SettingsBackend {

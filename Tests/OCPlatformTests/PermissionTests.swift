@@ -1,7 +1,10 @@
 import AVFoundation
 import Foundation
-import OCPlatform
+import OCCore
+import ServiceManagement
 import Testing
+
+@testable import OCPlatform
 
 private struct FixedBackend: PermissionBackend {
     var statuses: [PermissionKind: PermissionStatus]
@@ -115,42 +118,46 @@ private struct FixedBackend: PermissionBackend {
     }
 }
 
-private struct FakeLoginBackend: LaunchAtLoginBackend {
-    var state: LaunchAtLoginState
-    var shouldFail = false
-
-    func currentState() -> LaunchAtLoginState {
-        state
-    }
-
-    func setEnabled(_ enabled: Bool) throws {
-        if shouldFail {
-            throw LoginTestError.failed
-        }
-        _ = enabled
-    }
-}
-
 private enum LoginTestError: Error {
     case failed
 }
 
+private final class LoginCallRecorder: @unchecked Sendable {
+    var actions: [Bool] = []
+}
+
 @Suite struct LaunchAtLoginTests {
-    @Test func statePassesThrough() {
-        #expect(FakeLoginBackend(state: .enabled).currentState() == .enabled)
-        #expect(FakeLoginBackend(state: .disabled).currentState() == .disabled)
-        #expect(FakeLoginBackend(state: .unknown).currentState() == .unknown)
+    @Test func mapsEverySMAppServiceStatus() {
+        #expect(SMAppServiceLaunchAtLogin.mapStatus(.enabled) == .enabled)
+        #expect(SMAppServiceLaunchAtLogin.mapStatus(.notRegistered) == .disabled)
+        #expect(SMAppServiceLaunchAtLogin.mapStatus(.notFound) == .disabled)
+        #expect(SMAppServiceLaunchAtLogin.mapStatus(.requiresApproval) == .unknown)
     }
 
-    @Test func failureSurfaces() {
-        let backend = FakeLoginBackend(state: .disabled, shouldFail: true)
-        var didThrow = false
+    @Test func setEnabledInvokesRegisterAndUnregisterAndWrapsErrors() throws {
+        let recorder = LoginCallRecorder()
+        let okBackend = SMAppServiceLaunchAtLogin(
+            readStatus: { .enabled },
+            performRegister: { recorder.actions.append(true) },
+            performUnregister: { recorder.actions.append(false) }
+        )
+        #expect(okBackend.currentState() == .enabled)
+        try okBackend.setEnabled(true)
+        try okBackend.setEnabled(false)
+        #expect(recorder.actions == [true, false])
+
+        let failing = SMAppServiceLaunchAtLogin(
+            readStatus: { .notRegistered },
+            performRegister: { throw LoginTestError.failed },
+            performUnregister: { throw LoginTestError.failed }
+        )
         do {
-            try backend.setEnabled(true)
-        } catch {
-            didThrow = true
+            try failing.setEnabled(true)
+            Issue.record("expected launchAtLoginFailed")
+        } catch let error as OCError {
+            #expect(error.code == .launchAtLoginFailed)
+            #expect(error.recovery == .openSettings)
         }
-        #expect(didThrow)
     }
 
     @Test func liveBackendReadsStateWithoutSideEffects() {

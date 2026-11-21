@@ -12,8 +12,8 @@ import Testing
 /// frames. Record mode (`OC_RECORD_GOLDENS=1`) rewrites references
 /// from the current graph; CI never records.
 @Suite struct StudioGoldenTests {
-    private static let tolerance: UInt8 = 2
-    private static let maxDifferingFraction = 0.001
+    private static let tolerance: UInt8 = 0
+    private static let maxDifferingFraction = 0.0
 
     private static func document() -> StudioProjectDocument {
         StudioProjectDocument(
@@ -43,6 +43,16 @@ import Testing
             document: doc, timelineTime: 1, journal: Self.journal(),
             screenFrame: { _ in card })
         let rendered = try #require(StudioRenderGraph.render(inputs))
+        // Asymmetric quadrantCard (TL=red, TR=green, BL=blue, BR=white) inside 12px padding.
+        // Sample inner quadrant corners away from the interpolated cursor near center.
+        let topLeft = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 20, pointY: 20))
+        let topRight = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 68, pointY: 20))
+        let bottomLeft = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 20, pointY: 68))
+        let bottomRight = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 68, pointY: 68))
+        #expect(topLeft.red > 220 && topLeft.green < 30 && topLeft.blue < 30)
+        #expect(topRight.green > 220 && topRight.red < 30 && topRight.blue < 30)
+        #expect(bottomLeft.blue > 220 && bottomLeft.red < 30 && bottomLeft.green < 30)
+        #expect(bottomRight.red > 220 && bottomRight.green > 220 && bottomRight.blue > 220)
         try Self.check(rendered, reference: "studio-graph-background")
     }
 
@@ -74,12 +84,25 @@ import Testing
             document: doc, timelineTime: 1, journal: Self.journal(),
             screenFrame: { _ in card })
         let rendered = try #require(StudioRenderGraph.render(inputs))
+        // Zoom center (0.25, 0.25) at 2x targets top-left red quadrant only.
+        for (pointX, pointY) in [(16, 16), (48, 16), (16, 48), (48, 48)] {
+            let pixel = try #require(SyntheticCaptureImage.pixel(rendered, pointX: pointX, pointY: pointY))
+            #expect(pixel.red > 220 && pixel.green < 30 && pixel.blue < 30)
+        }
         try Self.check(rendered, reference: "studio-graph-zoom")
     }
 
     @Test func presetCanvasMatchesReference() throws {
         let card = try #require(SyntheticCaptureImage.quadrantCard(width: 64, height: 64))
         let placed = StudioRenderer.placeOnCanvas(card, preset: .landscape, canvasWidth: 192, canvasHeight: 108)
+        let topLeft = try #require(SyntheticCaptureImage.pixel(placed, pointX: 68, pointY: 24))
+        let topRight = try #require(SyntheticCaptureImage.pixel(placed, pointX: 124, pointY: 24))
+        let bottomLeft = try #require(SyntheticCaptureImage.pixel(placed, pointX: 68, pointY: 84))
+        let bottomRight = try #require(SyntheticCaptureImage.pixel(placed, pointX: 124, pointY: 84))
+        #expect(topLeft.red > 220 && topLeft.green < 30 && topLeft.blue < 30)
+        #expect(topRight.green > 220 && topRight.red < 30 && topRight.blue < 30)
+        #expect(bottomLeft.blue > 220 && bottomLeft.red < 30 && bottomLeft.green < 30)
+        #expect(bottomRight.red > 220 && bottomRight.green > 220 && bottomRight.blue > 220)
         try Self.check(placed, reference: "studio-preset-canvas")
     }
 

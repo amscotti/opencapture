@@ -136,7 +136,11 @@
         }
 
         static func movieDragLifetimeCase(image: CGImage, resultDir: URL) async throws -> CaseRecord {
-            let session = try await dragFixtureSession(root: resultDir.appendingPathComponent("movie-drag"))
+            let dragDir = resultDir.appendingPathComponent("movie-drag")
+            let dropDir = resultDir.appendingPathComponent("movie-drop")
+            try? FileManager.default.removeItem(at: dragDir)
+            try? FileManager.default.removeItem(at: dropDir)
+            let session = try await dragFixtureSession(root: dragDir)
             defer {
                 session.qaoModel.closeAll()
                 session.qaoController.hide()

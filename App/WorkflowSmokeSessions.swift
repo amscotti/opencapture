@@ -15,12 +15,12 @@
         func request(_ kind: PermissionKind) async -> PermissionStatus { .granted }
     }
 
-    private struct WorkflowDisplayProvider: DisplayProvider {
+    struct WorkflowDisplayProvider: DisplayProvider {
         let snapshot: DisplaySnapshot
         func currentSnapshots() -> [DisplaySnapshot] { [snapshot] }
     }
 
-    private struct WorkflowCaptureGateway: SCKGateway {
+    struct WorkflowCaptureGateway: SCKGateway {
         let display: ShareableDisplay
         let image: CGImage
         func shareableContent() async throws -> ShareableContentSnapshot {

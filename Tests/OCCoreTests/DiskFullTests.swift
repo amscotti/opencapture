@@ -4,17 +4,16 @@ import Testing
 
 /// Disk-full behavior against a real full volume. The volume must be
 /// prepared by Tools/probe-disk-full.sh (tiny dmg, sentinel file,
-/// remainder filled); without OC_DISKFULL_VOLUME the suite passes
-/// vacuously so ordinary CI never mounts disk images.
-@Suite struct DiskFullTests {
+/// remainder filled); without OC_DISKFULL_VOLUME the suite is skipped
+/// rather than reporting a vacuous pass.
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["OC_DISKFULL_VOLUME"] != nil))
+struct DiskFullTests {
     static var volume: URL? {
         ProcessInfo.processInfo.environment["OC_DISKFULL_VOLUME"].map { URL(fileURLWithPath: $0) }
     }
 
     @Test func stagingOnFullVolumeThrowsStageFailed() async throws {
-        guard let volume = Self.volume else {
-            return
-        }
+        let volume = try #require(Self.volume)
         let store = JournaledFileStore(root: volume.appendingPathComponent("oc-stage", isDirectory: true))
         do {
             _ = try await store.stage(filename: "shot.png", data: Data(repeating: 0xAB, count: 1_000_000))
@@ -25,9 +24,7 @@ import Testing
     }
 
     @Test func commitOnFullVolumeKeepsPriorFileIntact() async throws {
-        guard let volume = Self.volume else {
-            return
-        }
+        let volume = try #require(Self.volume)
         let sentinel = volume.appendingPathComponent("prior.txt", isDirectory: false)
         let pristine = try Data(contentsOf: sentinel)
         // Stage on roomy tmp, commit onto the full volume.
