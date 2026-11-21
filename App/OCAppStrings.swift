@@ -48,6 +48,7 @@ enum OCAppStrings {
     static var editMenu: String { text("menu.edit") }
     static var fileMenu: String { text("menu.file") }
     static var save: String { text("menu.save") }
+    static var saveAs: String { text("menu.saveAs") }
     static var exportImage: String { text("menu.exportImage") }
     static var exportMovie: String { text("menu.exportMovie") }
     static var studioMenu: String { text("menu.studio") }

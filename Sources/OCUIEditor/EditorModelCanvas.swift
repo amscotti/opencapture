@@ -63,8 +63,8 @@ extension EditorModel {
         document.background.style
     }
 
-    public func setBackground(_ background: BackgroundState) {
-        perform(SetBackgroundCommand(before: document.background, after: background))
+    public func setBackground(_ background: BackgroundState, coalesceKey: String? = nil) {
+        perform(SetBackgroundCommand(before: document.background, after: background, coalesceKey: coalesceKey))
     }
 
     public func removeBackground() {
@@ -85,10 +85,16 @@ extension EditorModel {
         updateBackgroundStyle { $0.fill = .customImage(assetName: name) }
     }
 
-    public func updateBackgroundStyle(_ mutate: (inout BackgroundStyle) -> Void) {
+    public func updateBackgroundStyle(
+        coalesceKey: String? = nil, _ mutate: (inout BackgroundStyle) -> Void
+    ) {
         var style = document.background.style ?? BackgroundStyle()
         mutate(&style)
-        setBackground(.styled(style))
+        setBackground(.styled(style), coalesceKey: coalesceKey)
+    }
+
+    public func applyBackgroundPreset(_ row: BackgroundPresetRow) {
+        setBackground(.styled(row.style))
     }
 
     /// Applies the Settings-configured default design (BGT-01). An
@@ -160,6 +166,9 @@ extension EditorModel {
         do {
             let envelope = try BackgroundPresets.envelope(name: name, style: style)
             exits.updateSettings? { $0.backgroundPresets.append(envelope) }
+            if let row = BackgroundPresetRow(envelope: envelope) {
+                backgroundPresetRows.append(row)
+            }
             toastCenter.show(EditorStrings.presetSaved)
         } catch {
             presentedError = ErrorPresentation.present(OCError(code: .internalInvariant))
@@ -181,11 +190,12 @@ extension EditorModel {
     }
 
     public func zoomToFit(viewSize: CGSize) {
-        let extent = document.contentExtent
-        guard extent.width > 0, extent.height > 0, viewSize.width > 0, viewSize.height > 0 else {
+        let size = backgroundLayout.canvasSize
+        guard size.width > 0, size.height > 0, viewSize.width > 0, viewSize.height > 0 else {
             return
         }
-        setZoom(min(viewSize.width / extent.width, viewSize.height / extent.height))
+        let targetScale = min(viewSize.width / size.width, viewSize.height / size.height)
+        setZoom(targetScale / max(proxyPolicy.scale, 0.001))
     }
 }
 

@@ -58,6 +58,8 @@ public struct AnnotationDocument: Sendable {
     public var revision: UInt64
     public var savedRevision: UInt64
     public var sourceRevision: UInt64
+    private var savedSnapshot: SavedSnapshot?
+    private var recoveredSinceSave: Bool = false
 
     public init(
         baseImage: CGImage,
@@ -76,10 +78,17 @@ public struct AnnotationDocument: Sendable {
         self.revision = 0
         self.savedRevision = 0
         self.sourceRevision = 1
+        self.savedSnapshot = SavedSnapshot(self)
     }
 
     public var isDirty: Bool {
-        revision != savedRevision
+        if recoveredSinceSave {
+            return true
+        }
+        if let savedSnapshot {
+            return !savedSnapshot.matches(self)
+        }
+        return revision != savedRevision
     }
 
     public var baseSize: CGSize {
@@ -123,12 +132,51 @@ public struct AnnotationDocument: Sendable {
 
     public mutating func markSaved() {
         savedRevision = revision
+        recoveredSinceSave = false
+        savedSnapshot = SavedSnapshot(self)
     }
 
     /// Recovery opens unsaved work rather than an accepted saved revision;
     /// closing it must go through the document's normal save/discard path.
     public mutating func markRecovered() {
         touch(sourceChanged: false)
+        recoveredSinceSave = true
+    }
+}
+
+private struct SavedSnapshot: @unchecked Sendable {
+    let baseImage: CGImage
+    let objects: [AnnotationObject]
+    let canvas: CanvasState
+    let background: BackgroundState
+    let imageAssetIDs: [String: ObjectIdentifier]
+    let nextCounterNumber: Int
+
+    init(_ document: AnnotationDocument) {
+        self.baseImage = document.baseImage
+        self.objects = document.objects
+        self.canvas = document.canvas
+        self.background = document.background
+        self.imageAssetIDs = document.imageAssets.mapValues { ObjectIdentifier($0) }
+        self.nextCounterNumber = document.nextCounterNumber
+    }
+
+    func matches(_ document: AnnotationDocument) -> Bool {
+        guard baseImage === document.baseImage,
+            objects == document.objects,
+            canvas == document.canvas,
+            background == document.background,
+            nextCounterNumber == document.nextCounterNumber,
+            imageAssetIDs.count == document.imageAssets.count
+        else {
+            return false
+        }
+        for (key, identifier) in imageAssetIDs {
+            guard let asset = document.imageAssets[key], ObjectIdentifier(asset) == identifier else {
+                return false
+            }
+        }
+        return true
     }
 }
 
@@ -151,13 +199,14 @@ public enum ExpandFillDetection {
             image.bitsPerPixel == 32,
             image.width > 0,
             image.height > 0,
-            let alphaLast = alphaIsLast(image.alphaInfo)
+            let layout = BitmapByteLayout.rgba32(
+                alphaInfo: image.alphaInfo, bitmapInfo: image.bitmapInfo)
         else {
             return nil
         }
         let grid = EdgeGrid(
             width: image.width, height: image.height,
-            bytesPerRow: image.bytesPerRow, alphaLast: alphaLast,
+            bytesPerRow: image.bytesPerRow, layout: layout,
             stride: max(sampleStride, 1))
         guard let bestKey = grid.dominantKey(in: data) else {
             return nil
@@ -170,17 +219,6 @@ public enum ExpandFillDetection {
             green: expand((bestKey >> 4) & 0xF),
             blue: expand(bestKey & 0xF))
     }
-
-    private static func alphaIsLast(_ info: CGImageAlphaInfo) -> Bool? {
-        switch info {
-        case .premultipliedLast, .last, .noneSkipLast:
-            return true
-        case .premultipliedFirst, .first, .noneSkipFirst:
-            return false
-        default:
-            return nil
-        }
-    }
 }
 
 /// Edge-pixel voter over a 32-bit image: quantizes to 4 bits per
@@ -189,7 +227,7 @@ private struct EdgeGrid {
     var width: Int
     var height: Int
     var bytesPerRow: Int
-    var alphaLast: Bool
+    var layout: BitmapByteLayout
     var stride: Int
 
     func dominantKey(in data: Data) -> Int? {
@@ -210,19 +248,14 @@ private struct EdgeGrid {
                 return
             }
             func pixel(column: Int, row: Int) {
-                let address = base.advanced(by: row * bytesPerRow + column * 4)
-                let red: UInt8
-                let green: UInt8
-                let blue: UInt8
-                if alphaLast {
-                    red = address.load(as: UInt8.self)
-                    green = address.advanced(by: 1).load(as: UInt8.self)
-                    blue = address.advanced(by: 2).load(as: UInt8.self)
-                } else {
-                    red = address.advanced(by: 1).load(as: UInt8.self)
-                    green = address.advanced(by: 2).load(as: UInt8.self)
-                    blue = address.advanced(by: 3).load(as: UInt8.self)
+                let offset = row * bytesPerRow + column * 4
+                guard offset >= 0, offset + 3 < raw.count else {
+                    return
                 }
+                let address = base.advanced(by: offset)
+                let red = address.advanced(by: layout.red).load(as: UInt8.self)
+                let green = address.advanced(by: layout.green).load(as: UInt8.self)
+                let blue = address.advanced(by: layout.blue).load(as: UInt8.self)
                 vote(red: red, green: green, blue: blue)
             }
             var column = 0

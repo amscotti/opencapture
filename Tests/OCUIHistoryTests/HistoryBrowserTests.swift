@@ -167,6 +167,41 @@ private func entry(
         await model.refresh()
         #expect(model.entries.map { $0.displayName } == ["kept"])
         #expect(model.selection == [kept.id])
+        #expect(model.storage.itemCount == 1)
+        #expect(model.storage.totalBytes == kept.byteCount)
+    }
+
+    @Test @MainActor func refreshUsesLoadStorageAndClearsCacheAndRename() async {
+        let report = HistoryStorageReport(itemCount: 3, totalBytes: 9876, oldestCapturedAt: Date())
+        let item = entry(name: "studio-cut", kind: .studio)
+        let model = HistoryBrowserModel(
+            actions: HistoryBrowserActions(
+                reload: { [item] },
+                loadThumbnail: { _ in
+                    await MainActor.run { NSImage(size: NSSize(width: 8, height: 8)) }
+                },
+                loadStorage: { report }
+            ))
+        model.beginRename(item)
+        #expect(model.renamingID == item.id)
+        model.cancelRename()
+        #expect(model.renamingID == nil && model.renameText.isEmpty)
+        await model.refresh()
+        #expect(model.storage == report)
+        #expect(HistoryFilterKind.studios.matches(item))
+        await model.loadThumbnail(id: item.id)
+        #expect(model.thumbnails[item.id] != nil)
+        model.clearThumbnailCache()
+        #expect(model.thumbnails.isEmpty)
+    }
+
+    @Test func sectionsAssignUniqueIDs() {
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let sections = HistorySections.group([
+            entry(name: "a", capturedAt: baseDate),
+            entry(name: "b", capturedAt: baseDate.addingTimeInterval(-86_400 * 10)),
+        ])
+        #expect(Set(sections.map(\.id)).count == sections.count)
     }
 
     @Test func catalogCoversEveryKey() throws {

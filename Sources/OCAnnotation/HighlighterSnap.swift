@@ -45,8 +45,8 @@ public enum HighlighterSnap {
         // Keep the stroke's horizontal extent (the user chose the words)
         // but adopt the text lines' vertical bounds (the brush height).
         let rect = CGRect(
-            x: min(stroke.minX, union.minX), y: union.minY,
-            width: max(stroke.maxX, union.maxX) - min(stroke.minX, union.minX),
+            x: stroke.minX, y: union.minY,
+            width: stroke.width,
             height: union.height)
         return Snapped(rect: rect, snapped: true)
     }

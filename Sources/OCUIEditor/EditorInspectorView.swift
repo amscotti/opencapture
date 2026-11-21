@@ -148,6 +148,11 @@ public struct EditorInspectorView: View {
                         Text(CounterStyleTitles.title(for: style)).tag(style)
                     }
                 }
+                Slider(
+                    value: styles.fontSize, in: 10...96, step: 1,
+                    label: { Text(EditorStrings.inspectorFontSize) },
+                    minimumValueLabel: { Text("10") },
+                    maximumValueLabel: { Text("96") }, onEditingChanged: { model.gestureActive = $0 })
                 CounterNumberRow(model: model)
             }
         case .spotlight:

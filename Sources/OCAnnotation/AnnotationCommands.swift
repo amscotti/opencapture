@@ -315,12 +315,13 @@ public struct SetCanvasCommand: AnnotationCommand, Sendable {
 public struct SetBackgroundCommand: AnnotationCommand, Sendable {
     public let before: BackgroundState
     public let after: BackgroundState
+    public let coalesceKey: String?
     public var label: String { "Change Background" }
-    public var coalesceKey: String? { "background" }
 
-    public init(before: BackgroundState, after: BackgroundState) {
+    public init(before: BackgroundState, after: BackgroundState, coalesceKey: String? = nil) {
         self.before = before
         self.after = after
+        self.coalesceKey = coalesceKey
     }
 
     public func apply(to document: inout AnnotationDocument) throws {
@@ -331,6 +332,29 @@ public struct SetBackgroundCommand: AnnotationCommand, Sendable {
     public func revert(to document: inout AnnotationDocument) throws {
         document.background = before
         document.touch(sourceChanged: false)
+    }
+}
+
+/// Groups multiple sub-commands into a single undoable step.
+public struct BatchAnnotationCommand: AnnotationCommand, Sendable {
+    public let label: String
+    public let commands: [any AnnotationCommand]
+
+    public init(label: String, commands: [any AnnotationCommand]) {
+        self.label = label
+        self.commands = commands
+    }
+
+    public func apply(to document: inout AnnotationDocument) throws {
+        for command in commands {
+            try command.apply(to: &document)
+        }
+    }
+
+    public func revert(to document: inout AnnotationDocument) throws {
+        for command in commands.reversed() {
+            try command.revert(to: &document)
+        }
     }
 }
 

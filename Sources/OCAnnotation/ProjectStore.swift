@@ -177,9 +177,14 @@ public enum ProjectStore {
                     details: ["reason": "image-asset-missing", "asset": image.assetName])
             }
         }
+        var imageAssets = assets
+        imageAssets.removeValue(forKey: payload.baseAsset)
+        imageAssets.removeValue(forKey: "\(ProjectPackageLayout.assetsDirectory)/base.png")
+        imageAssets.removeValue(
+            forKey: "\(ProjectPackageLayout.assetsDirectory)/\(ProjectPackageLayout.thumbnailFilename)")
         var document = AnnotationDocument(
             baseImage: base, objects: payload.objects, canvas: payload.canvas,
-            background: payload.background, imageAssets: assets,
+            background: payload.background, imageAssets: imageAssets,
             nextCounterNumber: payload.nextCounterNumber)
         document.markSaved()
         return document
@@ -300,6 +305,10 @@ public enum ProjectStore {
         try baseData.write(to: assetsURL.appendingPathComponent("base.png", isDirectory: false), options: .atomic)
         for name in document.imageAssets.keys.sorted() {
             let filename = URL(fileURLWithPath: name).lastPathComponent
+            // Derived/primary files are always written from dedicated state.
+            if filename == "base.png" || filename == ProjectPackageLayout.thumbnailFilename {
+                continue
+            }
             guard isSafeAssetName(filename), let image = document.imageAssets[name],
                 let data = AnnotationRaster.pngData(image)
             else {

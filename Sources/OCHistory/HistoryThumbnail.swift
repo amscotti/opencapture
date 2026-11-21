@@ -17,7 +17,10 @@ public enum HistoryThumbnail {
         let scale = min(1, CGFloat(longEdge) / CGFloat(max(image.width, image.height)))
         let width = max(1, Int((CGFloat(image.width) * scale).rounded()))
         let height = max(1, Int((CGFloat(image.height) * scale).rounded()))
-        let space = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let space =
+            (image.colorSpace?.model == .rgb ? image.colorSpace : nil)
+            ?? CGColorSpace(name: CGColorSpace.sRGB)
+            ?? CGColorSpaceCreateDeviceRGB()
         guard
             let context = CGContext(
                 data: nil, width: width, height: height,

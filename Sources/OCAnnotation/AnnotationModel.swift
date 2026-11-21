@@ -33,7 +33,12 @@ public struct AnnotationColor: Sendable, Hashable, Equatable, Codable {
     public static let green = AnnotationColor(red: 0.2, green: 0.7, blue: 0.3)
 
     public func cgColor(in space: CGColorSpace) -> CGColor? {
-        CGColor(colorSpace: space, components: [red, green, blue, alpha])
+        if space.model == .rgb,
+            let color = CGColor(colorSpace: space, components: [red, green, blue, alpha])
+        {
+            return color
+        }
+        return CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
     }
 }
 

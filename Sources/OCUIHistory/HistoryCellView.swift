@@ -15,6 +15,7 @@ struct HistoryCellView: View {
     @Bindable var model: HistoryBrowserModel
     let entry: HistoryEntry
     var focusedID: FocusState<UUID?>.Binding
+    @FocusState private var renameFieldFocused: Bool
     @State private var hovering = false
 
     private var isFocused: Bool {
@@ -116,9 +117,13 @@ struct HistoryCellView: View {
     private var nameRow: some View {
         Group {
             if model.renamingID == entry.id {
-                TextField("", text: $model.renameText, onCommit: { model.commitRename() })
+                TextField("", text: $model.renameText)
+                    .focused($renameFieldFocused)
+                    .onSubmit { model.commitRename() }
+                    .onExitCommand { model.cancelRename() }
                     .textFieldStyle(.roundedBorder)
                     .font(OCDesignTokens.Font.callout)
+                    .onAppear { renameFieldFocused = true }
             } else {
                 Text(entry.displayName)
                     .font(OCDesignTokens.Font.callout)
@@ -139,13 +144,18 @@ struct HistoryCellView: View {
     }
 
     private var infoText: String {
-        if entry.kind == .project {
-            return HistoryStrings.filterProjects
+        switch entry.kind {
+        case .project: HistoryStrings.filterProjects
+        case .studio: HistoryStrings.filterStudios
+        case .recording:
+            if let duration = entry.durationSeconds {
+                "\(entry.pixelWidth)×\(entry.pixelHeight) · \(HistoryFormat.duration(duration))"
+            } else {
+                "\(entry.pixelWidth)×\(entry.pixelHeight)"
+            }
+        case .screenshot, .scroll, .importImage:
+            "\(entry.pixelWidth)×\(entry.pixelHeight)"
         }
-        if entry.kind == .recording, let duration = entry.durationSeconds {
-            return "\(entry.pixelWidth)×\(entry.pixelHeight) · \(HistoryFormat.duration(duration))"
-        }
-        return "\(entry.pixelWidth)×\(entry.pixelHeight)"
     }
 
     private var kindSymbol: String {
@@ -192,7 +202,8 @@ struct HistoryCellView: View {
                     } else {
                         hoverButton(
                             symbol: "pencil.tip.crop.circle",
-                            label: entry.kind == .project ? HistoryStrings.open : HistoryStrings.annotate
+                            label: (entry.kind == .project || entry.kind == .studio)
+                                ? HistoryStrings.open : HistoryStrings.annotate
                         ) {
                             model.actions.annotate(entry)
                         }
@@ -228,7 +239,7 @@ struct HistoryCellView: View {
                     hoverButton(symbol: "arrow.uturn.backward", label: HistoryStrings.restore) {
                         model.actions.restore(entry)
                     }
-                    if entry.kind != .project, entry.kind != .recording {
+                    if entry.kind != .project, entry.kind != .studio, entry.kind != .recording {
                         hoverButton(symbol: "text.viewfinder", label: HistoryStrings.ocr) {
                             model.actions.ocr(entry)
                         }
@@ -247,15 +258,25 @@ struct HistoryCellView: View {
 
 /// Keyboard handling and shared chrome for the history cell.
 extension HistoryCellView {
+    private var targetedEntries: [HistoryEntry] {
+        if model.selection.contains(entry.id) {
+            return model.selectedEntries
+        }
+        return [entry]
+    }
+
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        guard model.renamingID == nil else {
+            return .ignored
+        }
         switch press.key {
         case .return:
             model.primaryAction(for: entry)
             return .handled
         case .delete, .deleteForward:
-            let target = entry
+            let targets = targetedEntries
             Task {
-                await model.actions.deleteEntries([target])
+                await model.actions.deleteEntries(targets)
                 await model.refresh()
             }
             return .handled
@@ -314,7 +335,7 @@ struct HistoryEntryMenu: View {
                 model.actions.openMovie(entry)
             }
         } else {
-            Button(entry.kind == .project ? HistoryStrings.open : HistoryStrings.annotate) {
+            Button((entry.kind == .project || entry.kind == .studio) ? HistoryStrings.open : HistoryStrings.annotate) {
                 model.actions.annotate(entry)
             }
         }
@@ -335,7 +356,7 @@ struct HistoryEntryMenu: View {
                 }
             }
         }
-        if entry.kind != .project, entry.kind != .recording {
+        if entry.kind != .project, entry.kind != .studio, entry.kind != .recording {
             Button(HistoryStrings.ocr) {
                 model.actions.ocr(entry)
             }
@@ -358,25 +379,6 @@ struct HistoryEntryMenu: View {
     /// The selection when the right-clicked entry is selected,
     /// otherwise just that entry.
     private var targetedEntries: [HistoryEntry] {
-        if model.selection.contains(entry.id) {
-            return model.selectedEntries
-        }
-        return [entry]
-    }
-}
-
-extension View {
-    /// VoiceOver OCR action, present only for non-projects (mirrors
-    /// the context menu). Split out because view modifiers cannot
-    /// take an `if` inline.
-    @ViewBuilder
-    fileprivate func ocrAccessibilityAction(entry: HistoryEntry, model: HistoryBrowserModel) -> some View {
-        if entry.kind != .project, entry.kind != .recording {
-            self.accessibilityAction(named: Text(HistoryStrings.ocr)) {
-                model.actions.ocr(entry)
-            }
-        } else {
-            self
-        }
+        model.selection.contains(entry.id) ? model.selectedEntries : [entry]
     }
 }

@@ -39,8 +39,7 @@ public struct CropSession: Sendable, Equatable {
         self.aspect = aspect
     }
 
-    /// Constrains a drag candidate to the aspect, keeping the drag
-    /// origin corner fixed.
+    /// Constrains a drag candidate to the aspect, keeping the anchor corner/edge fixed.
     public static func constrain(_ rect: CGRect, to aspect: CropAspect, anchor: CGPoint) -> CGRect {
         guard let ratio = aspect.ratio, ratio > 0 else {
             return rect
@@ -52,12 +51,20 @@ public struct CropSession: Sendable, Equatable {
         } else {
             constrained.size.height = standard.width / ratio
         }
-        // Keep the anchor corner fixed.
-        if anchor.x > standard.midX {
+        // Pin to whichever side (min, mid, or max) matches the anchor.
+        let distMinX = abs(anchor.x - standard.minX)
+        let distMaxX = abs(anchor.x - standard.maxX)
+        if distMaxX < distMinX {
             constrained.origin.x = standard.maxX - constrained.width
+        } else if abs(anchor.x - standard.midX) < distMinX, abs(anchor.x - standard.midX) < distMaxX {
+            constrained.origin.x = standard.midX - constrained.width / 2
         }
-        if anchor.y > standard.midY {
+        let distMinY = abs(anchor.y - standard.minY)
+        let distMaxY = abs(anchor.y - standard.maxY)
+        if distMaxY < distMinY {
             constrained.origin.y = standard.maxY - constrained.height
+        } else if abs(anchor.y - standard.midY) < distMinY, abs(anchor.y - standard.midY) < distMaxY {
+            constrained.origin.y = standard.midY - constrained.height / 2
         }
         return constrained
     }

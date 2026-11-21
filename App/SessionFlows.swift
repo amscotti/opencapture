@@ -93,6 +93,10 @@ extension SessionController {
         // The retake fires instantly: Shift is sampled at command
         // time instead of at a confirm that never appears.
         resolvePreset(snapshot, skipping: NSEvent.modifierFlags.contains(.shift))
+        defer {
+            pendingFormatOverride = nil
+            pendingFramingOverride = nil
+        }
         do {
             guard await runCountdownIfNeeded(snapshot: snapshot) else {
                 await coordinator.reset()

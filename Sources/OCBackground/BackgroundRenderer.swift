@@ -12,6 +12,16 @@ public enum BackgroundRenderer {
         content: CGImage, style: BackgroundStyle,
         assets: (String) -> CGImage? = { _ in nil }
     ) -> CGImage? {
+        compose(content: content, style: style, cachedBackground: nil, assets: assets)
+    }
+
+    /// Composes `content` onto a canvas under `style`, reusing a
+    /// pre-rendered background layer when its pixel dimensions match.
+    public static func compose(
+        content: CGImage, style: BackgroundStyle,
+        cachedBackground: CGImage?,
+        assets: (String) -> CGImage? = { _ in nil }
+    ) -> CGImage? {
         let contentSize = CGSize(width: content.width, height: content.height)
         let layout = BackgroundLayoutSolver.layout(contentSize: contentSize, style: style)
         let width = Int(layout.canvasSize.width.rounded(.up))
@@ -19,18 +29,22 @@ public enum BackgroundRenderer {
         guard width > 0, height > 0 else {
             return nil
         }
-        let space = content.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let space = FramingCore.workingColorSpace(for: content)
         guard
             let context = CGContext(
                 data: nil, width: width, height: height,
-                bitsPerComponent: max(content.bitsPerComponent, 8),
+                bitsPerComponent: FramingCore.bitsPerComponent(for: content),
                 bytesPerRow: 0, space: space,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else {
             return nil
         }
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
-        drawFill(style.fill, in: context, canvas: canvas, space: space, assets: assets)
+        if let cachedBackground, cachedBackground.width == width, cachedBackground.height == height {
+            context.draw(cachedBackground, in: canvas)
+        } else {
+            drawFill(style.fill, in: context, canvas: canvas, space: space, assets: assets)
+        }
         let contentRect = CGRect(origin: layout.contentOrigin, size: contentSize)
         // Layout is top-left-origin; the context grows upward.
         let flipped = CGRect(
@@ -45,6 +59,42 @@ public enum BackgroundRenderer {
         return context.makeImage()
     }
 
+    /// Renders only the static background fill layer for a canvas of
+    /// `canvasSize` so interactive drags and exports can cache it across
+    /// frames. Returns nil for invalid sizes or allocation failure.
+    public static func renderBackgroundLayer(
+        canvasSize: CGSize,
+        style: BackgroundStyle,
+        colorSpace: CGColorSpace? = nil,
+        bitsPerComponent: Int = 8,
+        assets: (String) -> CGImage? = { _ in nil }
+    ) -> CGImage? {
+        let width = Int(canvasSize.width.rounded(.up))
+        let height = Int(canvasSize.height.rounded(.up))
+        guard width > 0, height > 0 else {
+            return nil
+        }
+        let space: CGColorSpace
+        if let colorSpace, colorSpace.model == .rgb {
+            space = colorSpace
+        } else {
+            space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        }
+        let resolvedBits = bitsPerComponent == 16 ? 16 : 8
+        guard
+            let context = CGContext(
+                data: nil, width: width, height: height,
+                bitsPerComponent: resolvedBits,
+                bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else {
+            return nil
+        }
+        let canvas = CGRect(origin: .zero, size: canvasSize)
+        drawFill(style.fill, in: context, canvas: canvas, space: space, assets: assets)
+        return context.makeImage()
+    }
+
     // MARK: - Fills
 
     static func drawFill(
@@ -55,9 +105,7 @@ public enum BackgroundRenderer {
         case .none:
             context.clear(canvas)
         case .color(let red, let green, let blue, let alpha):
-            let color =
-                CGColor(colorSpace: space, components: [red, green, blue, alpha])
-                ?? CGColor(red: red, green: green, blue: blue, alpha: alpha)
+            let color = CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
             context.setFillColor(color)
             context.fill(canvas)
         case .library(let designID):
@@ -68,7 +116,7 @@ public enum BackgroundRenderer {
             drawSpec(design.spec, in: context, canvas: canvas, space: space)
         case .customImage(let assetName):
             if let image = assets(assetName) {
-                context.draw(image, in: canvas)
+                FramingCore.drawAspectFill(image, in: context, rect: canvas)
             } else {
                 context.clear(canvas)
             }
@@ -78,9 +126,7 @@ public enum BackgroundRenderer {
     static func drawSpec(_ spec: BackgroundSpec, in context: CGContext, canvas: CGRect, space: CGColorSpace) {
         switch spec {
         case .solid(let red, let green, let blue):
-            let color =
-                CGColor(colorSpace: space, components: [red, green, blue, 1])
-                ?? CGColor(red: red, green: green, blue: blue, alpha: 1)
+            let color = CGColor(srgbRed: red, green: green, blue: blue, alpha: 1)
             context.setFillColor(color)
             context.fill(canvas)
         case .linear(let stops, let angleDegrees):
@@ -99,8 +145,8 @@ public enum BackgroundRenderer {
     }
 
     private static func cgColor(_ rgb: RGB, alpha: Double = 1, space: CGColorSpace) -> CGColor {
-        CGColor(colorSpace: space, components: [rgb.red, rgb.green, rgb.blue, alpha])
-            ?? CGColor(red: rgb.red, green: rgb.green, blue: rgb.blue, alpha: alpha)
+        _ = space
+        return CGColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: alpha)
     }
 
     private static func gradient(stops: [GradientStop], space: CGColorSpace) -> CGGradient? {
@@ -108,10 +154,11 @@ public enum BackgroundRenderer {
         guard sorted.count >= 2 else {
             return nil
         }
-        let colors = sorted.map { cgColor($0.color, space: space) } as CFArray
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? space
+        let colors = sorted.map { cgColor($0.color, space: srgb) } as CFArray
         let locations = sorted.map { CGFloat($0.position) }
         return CGGradient(
-            colorsSpace: space, colors: colors,
+            colorsSpace: srgb, colors: colors,
             locations: locations)
     }
 
@@ -155,15 +202,17 @@ public enum BackgroundRenderer {
 
     /// Wave bands bundled so the renderer stays within the parameter
     /// limit.
-    private struct WaveShape: Sendable {
+    fileprivate struct WaveShape: Sendable {
         var base: RGB
         var crest: RGB
         var bands: Int
         var amplitude: Double
         var angleDegrees: Double
     }
+}
 
-    private static func drawWaves(
+extension BackgroundRenderer {
+    fileprivate static func drawWaves(
         shape: WaveShape, in context: CGContext, canvas: CGRect, space: CGColorSpace
     ) {
         context.setFillColor(cgColor(shape.base, space: space))
@@ -212,7 +261,7 @@ public enum BackgroundRenderer {
         context.restoreGState()
     }
 
-    private static func drawMesh(corners: [RGB], in context: CGContext, canvas: CGRect, space: CGColorSpace) {
+    fileprivate static func drawMesh(corners: [RGB], in context: CGContext, canvas: CGRect, space: CGColorSpace) {
         // Bilinear blend of four corner colors across a coarse grid.
         // Order: top-left, top-right, bottom-right, bottom-left.
         let palette =

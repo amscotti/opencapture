@@ -18,8 +18,8 @@ import Testing
         #expect(snapped.snapped)
         #expect(snapped.rect.minY == 30)
         #expect(snapped.rect.height == 24)
-        #expect(snapped.rect.minX == 20)
-        #expect(snapped.rect.maxX == 220)
+        #expect(snapped.rect.minX == 30)
+        #expect(snapped.rect.maxX == 90)
     }
 
     @Test func snapUnionsCoveredLines() {

@@ -1023,7 +1023,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opaque fill permanently removes the covered pixels from exported, copied, and dragged images."
+            "value": "Opaque fill permanently removes the covered pixels from exported, copied, and dragged images. Saved .ocproj files retain the original image until flattened on export."
           }
         }
       }

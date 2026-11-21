@@ -81,7 +81,13 @@ public final class EditorModel {
 
     // MARK: - Tool and style state
 
-    public var tool: EditorToolID
+    public var tool: EditorToolID {
+        didSet {
+            if tool != oldValue, oldValue == .crop, cropSession != nil {
+                cropSession = nil
+            }
+        }
+    }
     public var strokeColor: AnnotationColor
     public var lineWidth: Double
     public var fontSize: Double
@@ -102,6 +108,9 @@ public final class EditorModel {
     /// Saved style presets decoded at open; `saveStylePreset` appends
     /// so the inspector picker stays live within the session.
     public var stylePresetRows: [StylePresetRow]
+    /// Saved background presets decoded at open; `saveBackgroundPreset` appends
+    /// so the background picker updates reactively within the session.
+    public var backgroundPresetRows: [BackgroundPresetRow]
 
     // MARK: - Selection and view state
 
@@ -123,6 +132,10 @@ public final class EditorModel {
     }
     /// Live inline-editing draft, bound to the text view.
     public var editingText = ""
+    /// Tracks a newly placed text box whose `AddObjectCommand` is deferred
+    /// until non-empty commit so empty cancel leaves clean history.
+    var draftTextID: UUID?
+    @ObservationIgnored var lastColorEditAt: [String: Date] = [:]
     public var gestureActive = false {
         didSet {
             if gestureActive != oldValue {
@@ -147,10 +160,15 @@ public final class EditorModel {
 
     // MARK: - Render cache
 
-    public private(set) var renderedImage: CGImage?
+    public internal(set) var renderedImage: CGImage?
+    public internal(set) var displayCGImage: CGImage?
     public internal(set) var renderedRevision: UInt64 = .max
     var renderedEditingTextID: UUID?
-    public private(set) var proxyPolicy = DisplayProxy.Policy(scale: 1)
+    public internal(set) var proxyPolicy = DisplayProxy.Policy(scale: 1)
+    @ObservationIgnored var cachedContentImage: CGImage?
+    @ObservationIgnored var cachedContentSnapshot: ContentRenderSnapshot?
+    @ObservationIgnored var cachedBackgroundLayer: CGImage?
+    @ObservationIgnored var cachedBackgroundKey: BackgroundRenderKey?
 
     // MARK: - Collaboration
 
@@ -164,8 +182,9 @@ public final class EditorModel {
     public var objectPasteboard: NSPasteboard = .general
 
     let textBounds: CachedTextBoundsProvider
-    private var textBoundsTask: Task<Void, Never>?
-    private let clipboard = ClipboardService()
+    var textBoundsTask: Task<Void, Never>?
+    let clipboard = ClipboardService()
+    var lastBoundsRevision: UInt64 = 0
 
     public init(
         project: LoadedProject,
@@ -192,11 +211,16 @@ public final class EditorModel {
         self.closeAfterExport = settings.closeAfterExport
         self.palette = settings.paletteColors
         self.stylePresetRows = StylePresetRow.rows(from: settings.annotationPresets)
+        self.backgroundPresetRows = BackgroundPresetRow.rows(from: settings.backgroundPresets)
         self.textBounds = CachedTextBoundsProvider(inner: textBoundsProvider)
         render()
         textBoundsTask = Task {
             await primeTextBounds()
         }
+    }
+
+    isolated deinit {
+        textBoundsTask?.cancel()
     }
 
     // MARK: - Document access
@@ -206,7 +230,14 @@ public final class EditorModel {
     }
 
     public var isDirty: Bool {
-        document.isDirty
+        if let draftID = draftTextID, editingText.isEmpty,
+            let index = document.indexOfObject(id: draftID)
+        {
+            var withoutDraft = project.document
+            withoutDraft.objects.remove(at: index)
+            return withoutDraft.isDirty
+        }
+        return document.isDirty
     }
 
     public var canUndo: Bool {
@@ -222,7 +253,8 @@ public final class EditorModel {
             isComposing: false,
             gestureActive: gestureActive,
             editingTextID: editingTextID,
-            tool: tool)
+            tool: tool,
+            cropActive: cropSession != nil)
     }
 
     // MARK: - Commands
@@ -274,6 +306,7 @@ public final class EditorModel {
         } catch {
             return
         }
+        selection.formIntersection(document.objects.map { $0.id })
         afterMutation(registerUndo: false)
         registerForUndo()
         undoManager?.setActionName(stack.undoLabel ?? "Undo")
@@ -303,98 +336,5 @@ public final class EditorModel {
         undoManager?.registerUndo(withTarget: self) { target in
             MainActor.assumeIsolated { target.redo() }
         }
-    }
-
-    // MARK: - Rendering
-
-    /// Re-renders the cached canvas image when the document changed.
-    public func render() {
-        guard document.revision != renderedRevision || editingTextID != renderedEditingTextID || renderedImage == nil
-        else {
-            return
-        }
-        renderedImage = AnnotationRenderer.render(displayDocument)
-        renderedRevision = document.revision
-        renderedEditingTextID = editingTextID
-        if let renderedImage {
-            proxyPolicy = DisplayProxy.policy(
-                imageSize: CGSize(
-                    width: renderedImage.width, height: renderedImage.height))
-        }
-    }
-
-    /// The display image, downscaled per the proxy policy for very
-    /// large documents. Export always uses the full render.
-    public func displayImage() -> NSImage? {
-        render()
-        guard let renderedImage else {
-            return nil
-        }
-        if !proxyPolicy.isScaled {
-            return NSImage(
-                cgImage: renderedImage,
-                size: NSSize(
-                    width: renderedImage.width, height: renderedImage.height))
-        }
-        let size = CGSize(
-            width: CGFloat(renderedImage.width) * proxyPolicy.scale,
-            height: CGFloat(renderedImage.height) * proxyPolicy.scale)
-        guard let scaled = AnnotationRaster.resample(renderedImage, to: size) else {
-            return nil
-        }
-        return NSImage(cgImage: scaled, size: NSSize(width: size.width, height: size.height))
-    }
-
-    /// Flattens the exact revision on screen for copy/export/drag. All
-    /// three exit paths share this one preparation.
-    public func flattenedImage() -> CGImage? {
-        finishTextEditing()
-        render()
-        return renderedImage
-    }
-
-    // MARK: - Copy (no panels; implemented here)
-
-    /// Copies the flattened image to the clipboard and keeps the editor
-    /// open. Returns false when nothing could be copied.
-    @discardableResult
-    public func copyImage() -> Bool {
-        guard let flattened = flattenedImage() else {
-            return false
-        }
-        do {
-            let encoded = try OCExportShim.encodePNG(flattened)
-            return clipboard.copyImage(pngData: encoded)
-        } catch {
-            presentedError = ErrorPresentation.present(OCError(code: .clipboardFailed, recovery: .retry))
-            return false
-        }
-    }
-
-    // MARK: - Text bounds
-
-    var lastBoundsRevision: UInt64 = 0
-
-    private func refreshTextBoundsIfNeeded() {
-        let revision = document.sourceRevision
-        guard revision != lastBoundsRevision else {
-            return
-        }
-        lastBoundsRevision = revision
-        textBoundsTask?.cancel()
-        let base = document.baseImage
-        textBoundsTask = Task {
-            await textBounds.prune(keeping: revision)
-            _ = await textBounds.bounds(for: base, sourceRevision: revision)
-        }
-    }
-
-}
-
-/// PNG encoding through the shared export path. The model encodes only;
-/// staging, naming, and destinations belong to the controller.
-private enum OCExportShim {
-    static func encodePNG(_ image: CGImage) throws -> Data {
-        try ImageEncoder.encode(image, format: .png, quality: 1).data
     }
 }
