@@ -1,46 +1,57 @@
 # OpenCapture
 
-A local-only, open-source screen capture utility for macOS. Screenshots, scrolling capture, OCR, a full annotation editor, screen recording, and a non-destructive video editor — all running on your Mac, with no accounts, no uploads, no telemetry, and no network calls from the app.
+**A fast, local-only screen capture, annotation, recording, and video studio utility for macOS.** Capture screenshots, stitch scrolling pages, extract text via OCR, mark up and redact images with styled backgrounds, record your screen with camera and multi-track audio, and polish clips in a non-destructive video editor — all on your Mac, with zero accounts, zero uploads, and zero network calls.
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE)
 [![Swift 6](https://img.shields.io/badge/Swift-6-orange.svg)](Package.swift)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-lightgrey.svg)](project.yml)
 
-<!-- CI status badge is added once the repository is published and the first workflow run exists. -->
+![OpenCapture Annotation Editor with Background Tool, callouts, and redaction](docs/assets/editor-hero.png)
+
+## Why OpenCapture?
+
+Most screen capture tools make you choose between bloated Electron wrappers, cloud-tethered accounts, or single-purpose utilities scattered across your workflow. OpenCapture puts the entire capture-to-publish pipeline in one native macOS menu-bar app:
+
+- **Native macOS performance**: Built in Swift 6 on `AppKit`, `SwiftUI`, `ScreenCaptureKit`, Apple `Vision`, and GPU-backed `CoreImage` / Metal pipelines — quiet in the menu bar until needed, fast on Retina displays.
+- **Capture-to-Studio continuity**: Act immediately from a floating Quick Access Overlay card, keep non-destructive `.ocproj` projects editable in the Annotation Editor or Studio, and recover closed or deleted exports from the built-in History browser.
+- **Private by architecture**: No cloud sync, no telemetry, no auto-updater, and zero outbound sockets — verified by automated shipping-source checks and offline audits, not just promises.
 
 ## What OpenCapture does
 
-OpenCapture lives in your menu bar and stays out of the way until you need it. Capture something, act on the card that appears, and get back to work.
+OpenCapture lives in your menu bar and stays out of the way until you need it. Trigger a capture with a global hotkey or `opencapture://` URL, act on the floating card that appears, and get back to work.
 
-**Capture**
+### Capture
 
-- Area, window, and fullscreen screenshots — with a magnifier loupe, snapping, aspect presets, freeze-screen mode, cursor compositing, Retina native/1x output, and source color-profile preservation.
+- Area, window, and fullscreen screenshots — with a magnifier loupe, smart snapping, aspect presets, freeze-screen mode, cursor compositing, Retina native/1x output, and source color-profile preservation (including Display P3 and HDR tonemapping).
 - Scrolling capture (automatic or manual, vertical or horizontal) with overlap-verified stitching.
 - All-In-One entry point with a remembered mode, retake-last-area, and a self-timer.
-- Text capture: OCR with automatic language detection, QR/barcode decoding, and link extraction — straight to the clipboard or a review panel.
+- Text capture: on-device OCR with automatic language detection, QR/barcode decoding, and link extraction — straight to the clipboard or a review panel.
 
-**Annotate**
+### Annotate & Frame
 
-- A native editor with fifteen single-key tools: arrows (four styles), shapes, pencil, highlighter with text snapping, text, counters, spotlight, pixelate/blur, and opaque-fill redaction.
+- A native editor with fifteen single-key tools: arrows (four styles), shapes, pencil, highlighter with text snapping, text, numbered counters, spotlight, pixelate/blur, and irreversible opaque-fill redaction.
 - Crop, resize, rotate, and flip; a screen color picker with a persistent palette; drag-in image compositing.
-- The Background Tool: 24 original designs, gradients or plain colors, padding with optical auto-balance, alignment, aspect ratios, rounded corners, and shadows.
-- Editable `.ocproj` project files — annotations, original assets, and background state reopen exactly as you left them; exports are always flattened.
-- Deep undo/redo through the standard Edit menu, plus style presets that carry across documents.
+- The Background Tool: 24 original procedural designs, gradients, waves, meshes, or custom wallpapers — with optical auto-balance padding, alignment grid, aspect ratios, rounded corners, and soft drop shadows.
+- Editable `.ocproj` project packages — annotations, original assets, and background state reopen exactly as you left them; flattened PNG/JPEG/HEIC exports strip metadata and bake redactions permanently.
+- Deep undo/redo integrated with the standard macOS Edit menu, plus reusable style and background presets.
 
-**Act and organize**
+### Act & Organize
 
-- A Quick Access Overlay card after every capture: copy, save, annotate, pin, or trash in one click, with keyboard control, overflow stacking, and restore-last-closed.
+- A Quick Access Overlay card after every capture: copy, save, annotate, pin, trim, open in Studio, drag-and-drop directly into other apps, or trash in one click — with keyboard shortcuts, overflow stacking, and restore-last-closed.
 - Pinned screenshots that float above your work — resizable, opacity-adjustable, lockable, and restored across restarts.
-- A history browser with thumbnails, filters, retention policy, and restore — deleted exports stay recoverable until their entry expires.
+- A searchable History browser with thumbnails, filters, configurable retention, storage breakdown, and one-click restore of deleted exports or editable projects.
 
-**Record and edit**
+### Record & Edit in Studio
 
-- Screen recording to MP4 (1080p/4K, H.264/HEVC where supported) or directly to GIF, with microphone and system audio as separate editable tracks, a camera bubble, click/keystroke overlays, countdown, and pause/resume.
-- Studio, a non-destructive video editor: trim/cut/split, smart zooms that follow the cursor, cursor smoothing, motion blur, backgrounds, per-track audio mix, and landscape/square/vertical export presets.
+- Screen recording to MP4 (1080p/4K, H.264/HEVC) or directly to GIF, capturing microphone and system audio as separate editable tracks alongside a draggable camera bubble, click/keystroke overlays, countdown, pause/resume, and crash-safe recovery.
+- **Studio**, a non-destructive video editor with GPU-accelerated frame composition: trim/cut/split timeline segments, smart zooms that follow the cursor, cursor smoothing, temporal motion blur, styled backgrounds, per-track audio mixing, and landscape/square/vertical export presets.
 
-**Make it yours**
+![OpenCapture Studio non-destructive video editor](docs/assets/studio-hero.png)
 
-- Rebindable global hotkeys with conflict diagnostics, a ten-pane Settings app with per-pane reset, `opencapture://` URL commands for launchers and scripts, Services-menu integration, and paginated printing.
+### Automate & Customize
+
+- Rebindable global hotkeys with live conflict diagnostics and a ten-pane Settings window with per-pane reset.
+- `opencapture://` URL commands for launchers and scripts (with interactive or coordinate-based capture), macOS Services-menu integration (`Annotate`, `Pin`), and paginated printing.
 
 Everything above runs locally on your Mac. See the [user guide](docs/guide/README.md) for the full tour, including permissions and troubleshooting.
 
@@ -57,7 +68,7 @@ Cloud uploads, share links, accounts, telemetry, auto-update, and any third-part
 ## Build and run
 
 ```sh
-git clone <repo-url> opencapture
+git clone https://github.com/amscotti/opencapture.git opencapture
 cd opencapture
 mise install
 mise run run
@@ -109,11 +120,12 @@ grants only apply to processes launched after approval.
 
 ## Project status
 
-OpenCapture is a 0.9.0 development build — not yet an accepted 1.0 release.
-Known open work: editable capture-time window framing, recording
-finalization ownership, Studio export performance, WebP output, and
-hardware/OS acceptance testing across the supported matrix. Release
-screenshots land at publication from the accepted candidate.
+OpenCapture is a `0.9.0` pre-release build — not yet an accepted `1.0` release.
+Core capture, scrolling stitching, annotation/redaction, background framing,
+history recovery, recording finalization, and GPU-accelerated Studio export are
+all in place. Remaining open work before `1.0`: editable capture-time window
+framing, WebP export support, and hardware/OS acceptance testing across the
+macOS 14–26 matrix.
 
 ## Repository layout
 

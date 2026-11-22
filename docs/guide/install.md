@@ -14,7 +14,7 @@ Building from source is the primary distribution. You need Xcode
 build listed there) and [mise](https://mise.jdx.dev):
 
 ```sh
-git clone <repo-url> opencapture
+git clone https://github.com/amscotti/opencapture.git opencapture
 cd opencapture
 mise trust   # if mise prompts for a newly cloned config
 mise install
