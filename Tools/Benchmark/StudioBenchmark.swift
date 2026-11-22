@@ -133,7 +133,8 @@ enum StudioBenchmarkMeasure {
             try await StudioRenderer.export(
                 revision: revision, preset: .landscape, outputURL: output)
         }
-        return [scrub, short, await measureFixedThreeMinute()]
+        let effects = await measureMultiEffectExport()
+        return [scrub, short, effects, await measureFixedThreeMinute()]
     }
 
     /// Fixed 3-minute §5.10 render: exports `OC_STUDIO_FIXTURE`
@@ -250,7 +251,7 @@ enum StudioBenchmarkMeasure {
         CaptureBenchmark.bench(name: name, fixture: fixture, runs: runs, warmup: warmup, work: work)
     }
 
-    private static func benchAsync(
+    static func benchAsync(
         name: String, fixture: String, runs: Int, warmup: Int, work: () async throws -> Void
     ) async -> CaptureBenchmark.ScenarioResult {
         for _ in 0..<warmup {

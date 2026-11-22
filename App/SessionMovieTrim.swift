@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 import OCCore
 import OCExport
 import OCHistory
@@ -137,7 +138,10 @@ extension SessionController {
             self?.trimPanelCancelled()
         }
         panel.onClose = { [weak self] in
-            Task { @MainActor [weak self] in self?.closeTrimPanel() }
+            Task { @MainActor [weak self] in
+                self?.trimCancelBox?.request()
+                self?.closeTrimPanel()
+            }
         }
         panel.show(
             content: TrimView(model: model),
@@ -258,20 +262,33 @@ extension SessionController {
     /// probes through AVFoundation.
     private func movieFacts(url: URL) async throws -> MovieFacts {
         if url.pathExtension.lowercased() == "gif" {
-            let decoded = try GIFDecoder.decode(url: url)
-            guard let first = decoded.frames.first else {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+                throw OCError(code: .encodeFailed, details: ["stage": "gif-open"])
+            }
+            let count = CGImageSourceGetCount(source)
+            guard count > 0, let first = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
                 throw OCError(code: .projectCorrupt, details: ["reason": "gif-empty"])
             }
-            guard let encoded = try? ImageEncoder.encode(first.image, format: .png, quality: 1) else {
+            var duration = 0.0
+            for index in 0..<count {
+                let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+                let frameGIF = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+                let delay =
+                    frameGIF?[kCGImagePropertyGIFUnclampedDelayTime] as? Double
+                    ?? frameGIF?[kCGImagePropertyGIFDelayTime] as? Double
+                    ?? 0.1
+                duration += delay
+            }
+            guard let encoded = try? ImageEncoder.encode(first, format: .png, quality: 1) else {
                 throw OCError(code: .encodeFailed, details: ["stage": "gif-poster"])
             }
             let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
             let byteCount = (attributes?[.size] as? Int) ?? 0
             return MovieFacts(
                 info: MovieInfo(
-                    durationSeconds: decoded.duration, byteCount: byteCount,
-                    pixelWidth: decoded.width, pixelHeight: decoded.height),
-                poster: first.image, encoded: encoded)
+                    durationSeconds: duration, byteCount: byteCount,
+                    pixelWidth: first.width, pixelHeight: first.height),
+                poster: first, encoded: encoded)
         }
         let info = try await MovieProbe.probe(url: url)
         guard let poster = await moviePoster(url: url) else {

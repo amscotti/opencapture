@@ -154,6 +154,9 @@ extension EditorDocumentController {
             if let snapshot = snapshotSources.removeValue(forKey: oldKey) {
                 snapshotSources[newKey] = snapshot
             }
+            if let tempCopy = tempWorkingCopies.removeValue(forKey: oldKey) {
+                tempWorkingCopies[newKey] = tempCopy
+            }
         }
         wireExits(model: model, key: newKey, name: model.documentName)
         controller.onClose = { [weak self] in
@@ -329,6 +332,9 @@ extension EditorDocumentController {
                         name: url.deletingPathExtension().lastPathComponent,
                         settings: snapshot, recovered: true)
                 }
+            } catch let error as OCError where error.code == .projectCorrupt {
+                try? FileManager.default.removeItem(at: url)
+                continue
             } catch {
                 continue
             }
@@ -344,4 +350,42 @@ extension EditorDocumentController {
             .map { directory.appendingPathComponent($0, isDirectory: true) }
     }
 
+    /// Opens a staged project package from History: bypasses `onImport` and
+    /// Recent Projects, clears `sourceURL` so Save prompts for a real
+    /// destination, and deletes the temporary staging copy on close.
+    public func openHistoryProject(url: URL, displayName: String? = nil) async {
+        do {
+            var project = try ProjectStore.open(url: url)
+            project.sourceURL = nil
+            let standardized = url.standardizedFileURL
+            let key = "history-\(standardized.path)"
+            let name = displayName ?? standardized.deletingPathExtension().lastPathComponent
+            if let existing = windows[key] {
+                existing.focus()
+                return
+            }
+            guard openingDocuments.insert(key).inserted else {
+                return
+            }
+            defer { openingDocuments.remove(key) }
+            tempWorkingCopies[key] = Self.historyWorkingRoot(for: standardized)
+            let snapshot = await settings.current()
+            present(project: project, key: key, name: name, settings: snapshot, recovered: false)
+        } catch let error as OCError {
+            try? FileManager.default.removeItem(at: Self.historyWorkingRoot(for: url.standardizedFileURL))
+            onOpenError?(error)
+        } catch {
+            try? FileManager.default.removeItem(at: Self.historyWorkingRoot(for: url.standardizedFileURL))
+            onOpenError?(OCError(code: .projectCorrupt, details: ["url": url.lastPathComponent]))
+        }
+    }
+
+    static func isHistoryWorkingCopy(_ url: URL) -> Bool {
+        url.standardizedFileURL.pathComponents.contains { $0.hasPrefix("history-open-") }
+    }
+
+    private static func historyWorkingRoot(for url: URL) -> URL {
+        let parent = url.deletingLastPathComponent()
+        return parent.lastPathComponent.hasPrefix("history-open-") ? parent : url
+    }
 }

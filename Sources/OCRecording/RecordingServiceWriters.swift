@@ -106,9 +106,9 @@ extension RecordingService {
 
     /// Segments the retained mic track when the device format changes
     /// mid-recording (USB unplug/replug): the current segment
-    /// finalizes at the boundary and the next buffer opens a new one,
+    /// finalizes at the boundary before the next buffer opens a new one,
     /// so the output timeline never gaps or drifts.
-    func segmentMicIfNeeded(rate: Double, channels: Int, hostTime: Double) {
+    func segmentMicIfNeeded(rate: Double, channels: Int, hostTime: Double) async {
         _ = hostTime
         guard micWriter != nil, rate != micRate || channels != micChannels else {
             return
@@ -118,12 +118,7 @@ extension RecordingService {
         micChannels = channels
         let writer = micWriter
         micWriter = nil
-        // Tracked like every lifecycle task so stop/discard can never
-        // race the old segment's moov write against staging cleanup.
-        pendingWriterFinishes.append(
-            Task {
-                try? await writer?.finish()
-            })
+        try? await writer?.finish()
     }
 
     // MARK: - Mic meter and silence

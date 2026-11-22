@@ -1,13 +1,13 @@
 # Architecture summary
 
-The plan's §5 is the engineering contract. This file summarizes what is instantiated today; the machine-readable allowlist is [architecture/imports.json](architecture/imports.json), enforced by `mise run test-architecture`.
+This file summarizes the module graph and architectural invariants enforced by `mise run test-architecture`; the machine-readable allowlist is [architecture/imports.json](architecture/imports.json).
 
 ## Principles (standing)
 
 - Acyclic, layered dependencies: App → UI → engines → `OCCore`. Verified on source imports *and* declared target dependencies.
 - Protocol seams at platform boundaries; engines testable without a display.
-- Runtime no-network policy (see [ADR-0005](adr/0005-no-network-policy.md)).
-- Swift 6 strict concurrency; MainActor owns App/UI presentation (see [ADR-0004](adr/0004-concurrency-model.md)).
+- Runtime no-network policy: shipping sources (`Sources/`, `App/`) never initiate network communication or use networking APIs (enforced by `ArchitectureTests` and documented in [Security and Privacy](../SECURITY.md)).
+- Swift 6 strict concurrency: the app target defaults to `MainActor` isolation (`SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor` in `project.yml`) for App/UI presentation, while I/O, encoding, and capture/render processing run off the main actor.
 - Non-destructive everything; one source of truth per data model; narrow public APIs.
 - No milestone references in code/tests/comments.
 
@@ -50,14 +50,14 @@ The table above is kept in sync with `imports.json` (enforced against source by 
 | `OCHotkeys` | `Shortcut` model + layout-aware glyphs, validation (policy/reserved/duplicates), Carbon registry, `HotkeyController` (rebind with rollback) |
 | `OCSettings` | Versioned `OCSettingsSnapshot` + `SettingsStore` (UserDefaults/in-memory backends, migration, per-pane reset) |
 | `OCDesign` | Design tokens (color/font/geometry/motion), hex color parser, toast + error presentation, String Catalog |
-| `OCUISettings` | Preferences (General/Shortcuts/About) + onboarding + shortcut recorder + `SettingsViewModel` |
+| `OCUISettings` | Preferences (10 panes) + onboarding + shortcut recorder + `SettingsViewModel` |
 | `App` | `@main` entry, `NSStatusItem` shell, command registry/dispatcher, service composition, onboarding host |
 
-Later modules (`OCHotkeys`, `OCSettings`, `OCCapture`, …) follow the plan's §5.3 rows when they first contain useful behavior — each addition updates `imports.json` and this table together.
+Additional engine and UI modules (`OCCapture`, `OCScroll`, `OCText`, `OCExport`, `OCAnnotation`, `OCBackground`, `OCHistory`, `OCRecording`, `OCStudio`, and their `OCUI*` counterparts) follow the same layered allowlist in `imports.json`; each module addition updates `imports.json` and this table together.
 
 ## Key flows and policies
 
-- Screenshot / recording / editor / Studio flows: plan §5.4 (implemented by their owning milestones on these seams).
-- Persistence root `~/Library/Application Support/OpenCapture/` with `History/`, `Projects/`, `Pins/`, `Temp/`, opt-in `Logs/` (see `OCPaths`). Settings live in `UserDefaults` behind a versioned store (later milestone).
-- Rendering/color: captures preserve source profile metadata; v1 output is SDR with explicit HDR/EDR tone mapping (plan §5.7).
-- Permissions degrade per plan §5.8; file import/edit/export never requires screen permission.
+- Screenshot, recording, annotation editor, and Studio flows compose in `App/` on top of the engine and UI modules listed above.
+- Persistence root `~/Library/Application Support/OpenCapture/` with `History/`, `Projects/`, `Pins/`, `Temp/`, opt-in `Logs/` (see `OCPaths`). Settings live in `UserDefaults` behind a versioned `SettingsStore`.
+- Rendering/color: captures preserve source profile metadata; v1 output is SDR with explicit HDR/EDR tone mapping.
+- Permissions degrade gracefully (see [Permissions](guide/permissions.md)); file import, editing, and export never require Screen Recording permission.

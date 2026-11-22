@@ -183,16 +183,19 @@ public final class MP4FileWriter: @unchecked Sendable {
         let pixels = Double(width * height)
         let bitrate = Int(pixels * Double(frameRate.rawValue) * 0.12)
         let codecKey: AVVideoCodecType = codec == .hevc ? .hevc : .h264
+        var compression: [String: Any] = [
+            AVVideoAverageBitRateKey: max(bitrate, 100_000),
+            AVVideoExpectedSourceFrameRateKey: frameRate.rawValue,
+            AVVideoMaxKeyFrameIntervalKey: frameRate.rawValue * 2,
+        ]
+        if codec == .h264 {
+            compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+        }
         return [
             AVVideoCodecKey: codecKey,
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: max(bitrate, 100_000),
-                AVVideoExpectedSourceFrameRateKey: frameRate.rawValue,
-                AVVideoMaxKeyFrameIntervalKey: frameRate.rawValue * 2,
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-            ] as [String: Any],
+            AVVideoCompressionPropertiesKey: compression,
         ]
     }
 

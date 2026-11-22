@@ -52,11 +52,12 @@
                 name: "VED-01/02/08 native-studio-round-trip",
                 passed: previewReady && edited && undone && redone && saved && closed && info.durationSeconds > 0,
                 details:
-                    "Synthetic MP4 imported, previewed, split/undone/redone, saved/reopened and exported as playable media"
-            )
+                    "Synthetic MP4 imported, previewed, split/undone/redone, saved/reopened and exported as playable media "
+                    + "(preview=\(previewReady) edited=\(edited) undone=\(undone) redone=\(redone) saved=\(saved) "
+                    + "closed=\(closed) dur=\(info.durationSeconds))")
         }
 
-        private static func makeMovie(image: CGImage, url: URL) async throws {
+        static func makeMovie(image: CGImage, url: URL) async throws {
             let writer = MP4FileWriter()
             try writer.start(url: url, width: image.width, height: image.height, frameRate: .fps30, codec: .h264)
             for index in 0..<30 {

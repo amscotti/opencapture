@@ -55,7 +55,7 @@
             )
         }
 
-        private static func prepareEditor(image: CGImage, resultDir: URL) async throws -> (
+        static func prepareEditor(image: CGImage, resultDir: URL) async throws -> (
             EditorDocumentController, URL
         ) {
             let package = resultDir.appendingPathComponent("editor-\(UUID().uuidString).ocproj", isDirectory: true)
@@ -75,7 +75,7 @@
             return (controller, package)
         }
 
-        private static func editorCanvas(in content: NSView) async -> NSView? {
+        static func editorCanvas(in content: NSView) async -> NSView? {
             for _ in 0..<100 {
                 if let canvas = findCanvas(in: content) { return canvas }
                 try? await Task.sleep(for: .milliseconds(20))
@@ -91,7 +91,7 @@
             return nil
         }
 
-        private static func mouse(_ type: NSEvent.EventType, point: CGPoint, canvas: NSView) throws {
+        static func mouse(_ type: NSEvent.EventType, point: CGPoint, canvas: NSView) throws {
             guard let window = canvas.window,
                 let event = NSEvent.mouseEvent(
                     with: type, location: canvas.convert(point, to: nil), modifierFlags: [],

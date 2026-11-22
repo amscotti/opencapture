@@ -119,7 +119,11 @@ extension EditorModel {
             }
             return true
         case .activeTool:
-            tool = .select
+            if cropSession != nil {
+                cancelCrop()
+            } else {
+                tool = .select
+            }
             eyedropperActive = false
             return true
         case .windowClose:
@@ -128,16 +132,37 @@ extension EditorModel {
     }
 
     public func addText(at point: CGPoint, text: String = "") {
+        finishTextEditing()
         let id = UUID()
-        perform(
-            AddObjectCommand(
-                object: .text(
-                    id: id,
-                    object: TextObject(
-                        text: text,
-                        frame: CodableRect(CGRect(x: point.x, y: point.y, width: 240, height: max(fontSize * 2, 48))),
-                        style: textStyle, fontSize: fontSize,
-                        color: textStyle == .marker ? .white : strokeOrBlack))))
+        let initialSize: CGSize
+        if text.isEmpty {
+            initialSize = CGSize(width: 240, height: max(fontSize * 2, 48))
+        } else {
+            let probe = TextObject(
+                text: text,
+                frame: CodableRect(CGRect(origin: point, size: CGSize(width: 240, height: max(fontSize * 2, 48)))),
+                style: textStyle, fontSize: fontSize,
+                color: textStyle == .marker ? .white : strokeOrBlack)
+            initialSize = fittedTextSize(for: probe, minWidth: 120)
+        }
+        let object = AnnotationObject.text(
+            id: id,
+            object: TextObject(
+                text: text,
+                frame: CodableRect(CGRect(origin: point, size: initialSize)),
+                style: textStyle, fontSize: fontSize,
+                color: textStyle == .marker ? .white : strokeOrBlack))
+        if text.isEmpty {
+            // Defer pushing AddObjectCommand until non-empty commit so
+            // canceling an empty draft leaves clean history (single undo on commit).
+            draftTextID = id
+            project.document.objects.append(object)
+            render()
+        } else {
+            draftTextID = nil
+            perform(AddObjectCommand(object: object))
+        }
+        selection = [id]
         editingTextID = id
         editingText = text
         tool = .select
@@ -149,21 +174,65 @@ extension EditorModel {
     }
 
     public func commitText(id: UUID, text: String) {
-        guard let current = document.object(id: id), case .text(_, var payload) = current else {
-            editingTextID = nil
+        editingTextID = nil
+        if draftTextID == id {
+            draftTextID = nil
+            guard let index = project.document.indexOfObject(id: id),
+                case .text(_, var payload) = project.document.objects[index]
+            else {
+                selection.remove(id)
+                return
+            }
+            project.document.objects.remove(at: index)
+            if text.isEmpty {
+                selection.remove(id)
+                render()
+                return
+            }
+            payload.text = text
+            let fitted = fittedTextSize(for: payload, minWidth: 48)
+            payload.frame = CodableRect(
+                CGRect(origin: payload.frame.cgRect.origin, size: fitted))
+            perform(AddObjectCommand(object: .text(id: id, object: payload)))
             return
         }
-        editingTextID = nil
+        guard let current = document.object(id: id), case .text(_, var payload) = current else {
+            return
+        }
         if text.isEmpty {
             perform(RemoveObjectsCommand(ids: [id], from: document))
+            selection.remove(id)
             return
         }
         payload.text = text
+        let fitted = fittedTextSize(for: payload, minWidth: 48)
+        payload.frame = CodableRect(
+            CGRect(origin: payload.frame.cgRect.origin, size: fitted))
         perform(UpdateObjectCommand(before: current, after: .text(id: id, object: payload)))
     }
 
+    func fittedTextSize(for payload: TextObject, minWidth: Double = 48) -> CGSize {
+        let availableWidth = max(Double(document.contentExtent.maxX) - payload.frame.x - 16, 240)
+        let unconstrained = AnnotationDefaults.fittedTextSize(
+            for: payload.text, style: payload.style, fontSize: payload.fontSize,
+            minWidth: minWidth, minHeight: max(payload.fontSize * 1.4, 28),
+            constrainedToWidth: nil)
+        if Double(unconstrained.width) <= availableWidth {
+            return unconstrained
+        }
+        return AnnotationDefaults.fittedTextSize(
+            for: payload.text, style: payload.style, fontSize: payload.fontSize,
+            minWidth: minWidth, minHeight: max(payload.fontSize * 1.4, 28),
+            constrainedToWidth: availableWidth)
+    }
+
     public func placeCounter(at point: CGPoint) {
-        let number = max(document.nextCounterNumber, counterStartNumber)
+        let maxExisting =
+            document.objects.compactMap { object -> Int? in
+                if case .counter(_, let counter) = object { return counter.number }
+                return nil
+            }.max() ?? 0
+        let number = max(document.nextCounterNumber, max(counterStartNumber, maxExisting + 1))
         let spec = AnnotationDefaults.counterSpec(counterStyle)
         perform(
             AddObjectCommand(
@@ -230,12 +299,14 @@ extension EditorModel {
         guard standard.width >= 2, standard.height >= 2 else {
             return
         }
+        let id = UUID()
         perform(
             AddImageCommand(
                 assetName: assetName, asset: asset,
                 object: .image(
-                    id: UUID(),
+                    id: id,
                     object: ImageObject(assetName: assetName, rect: CodableRect(standard)))))
+        selection = [id]
     }
 
     // MARK: - Selection operations
@@ -285,7 +356,8 @@ extension EditorModel {
     /// Hit-tests the topmost selectable object at a canvas point.
     /// Counters and small strokes get generous hit slop.
     public func hitTest(at point: CGPoint) -> UUID? {
-        let slop = 6.0 / zoom
+        let effectiveScale = max(zoom * proxyPolicy.scale, 0.05)
+        let slop = 6.0 / effectiveScale
         for object in document.renderOrder.reversed() {
             guard let bounds = object.bounds else {
                 continue
@@ -296,105 +368,4 @@ extension EditorModel {
         }
         return nil
     }
-
-    public func moveSelection(by delta: CGVector, axisLock: Bool) {
-        let adjusted: CGVector
-        if axisLock {
-            if abs(delta.dx) >= abs(delta.dy) {
-                adjusted = CGVector(dx: delta.dx, dy: 0)
-            } else {
-                adjusted = CGVector(dx: 0, dy: delta.dy)
-            }
-        } else {
-            adjusted = delta
-        }
-        guard adjusted.dx != 0 || adjusted.dy != 0 else {
-            return
-        }
-        var moves: [MoveSelectionCommand.Move] = []
-        for id in selection {
-            guard let object = document.object(id: id) else {
-                continue
-            }
-            moves.append(
-                MoveSelectionCommand.Move(
-                    before: object, after: ObjectTransforms.shift(object, by: adjusted)))
-        }
-        guard !moves.isEmpty else {
-            return
-        }
-        // One batched command: a grouped drag is a single undo step
-        // (ANN-16), not one step per object.
-        perform(MoveSelectionCommand(moves: moves, gestureID: movementGestureID, label: EditorStrings.moveObjects))
-    }
-
-    public func nudgeSelection(deltaX: Double, deltaY: Double) {
-        moveSelection(by: CGVector(dx: deltaX, dy: deltaY), axisLock: false)
-    }
-
-    public func deleteSelection() {
-        guard !selection.isEmpty else {
-            return
-        }
-        perform(RemoveObjectsCommand(ids: Array(selection), from: document))
-        selection.removeAll()
-    }
-
-    public func duplicateSelection() {
-        guard !selection.isEmpty else {
-            return
-        }
-        var newIDs: [UUID] = []
-        for id in selection {
-            guard let object = document.object(id: id) else {
-                continue
-            }
-            let copy = reidentified(ObjectTransforms.shift(object, by: CGVector(dx: 16, dy: 16)))
-            newIDs.append(copy.id)
-            perform(AddObjectCommand(object: copy))
-        }
-        selection = Set(newIDs)
-    }
-
-    func reidentified(_ object: AnnotationObject) -> AnnotationObject {
-        let id = UUID()
-        switch object {
-        case .arrow, .line, .shape, .pencil, .highlighter:
-            return reidentifiedStroke(object, id: id)
-        case .text, .counter, .spotlight, .obscure, .image, .unknown:
-            return reidentifiedPlaced(object, id: id)
-        }
-    }
-
-    func reidentifiedStroke(_ object: AnnotationObject, id: UUID) -> AnnotationObject {
-        switch object {
-        case .arrow(_, let payload): return .arrow(id: id, object: payload)
-        case .line(_, let payload): return .line(id: id, object: payload)
-        case .shape(_, let payload): return .shape(id: id, object: payload)
-        case .pencil(_, let payload): return .pencil(id: id, object: payload)
-        case .highlighter(_, let payload): return .highlighter(id: id, object: payload)
-        default: fatalError("unreachable: duplicate routes only stroke objects here")
-        }
-    }
-
-    func reidentifiedPlaced(_ object: AnnotationObject, id: UUID) -> AnnotationObject {
-        switch object {
-        case .text(_, let payload): return .text(id: id, object: payload)
-        case .counter(_, let payload): return .counter(id: id, object: payload)
-        case .spotlight(_, let payload): return .spotlight(id: id, object: payload)
-        case .obscure(_, let payload): return .obscure(id: id, object: payload)
-        case .image(_, let payload): return .image(id: id, object: payload)
-        case .unknown(_, let type, let raw): return .unknown(id: id, type: type, raw: raw)
-        default: fatalError("unreachable: duplicate routes only placed objects here")
-        }
-    }
-
-    public func moveSelectionZ(_ move: DocumentEdits.ZMove) {
-        for id in selection {
-            if let command = DocumentEdits.move(document, id: id, move) {
-                perform(command)
-            }
-        }
-    }
-
 }

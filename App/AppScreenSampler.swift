@@ -20,8 +20,9 @@ struct AppScreenSampler: ScreenColorSampling {
         guard let main = snapshots.first(where: { $0.isMain }) ?? snapshots.first else {
             throw OCError(code: .displayUnavailable)
         }
-        let frames = snapshots.map { $0.quartzFrame(mainHeightPoints: main.frame.height) }
-        let sampled = try await sampler.sample(at: point, displays: frames)
+        let frames = snapshots.map(\.geometryFrame)
+        let sampled = try await sampler.sample(
+            at: point, displays: frames, mainHeightPoints: main.frame.height)
         return AnnotationColor(red: sampled.red, green: sampled.green, blue: sampled.blue)
     }
 }

@@ -1,7 +1,7 @@
 # Customizing: Settings tour
 
 Settings (menu, or ⌘,) applies instantly — there is no OK
-button — and every pane has its own Reset to Defaults. Panes:
+button — and every pane has its own Reset This Pane button. Panes:
 
 - **General**: launch at login, menu-bar icon visibility,
   sounds, working-data shortcuts (history, pins, projects,
@@ -15,7 +15,8 @@ button — and every pane has its own Reset to Defaults. Panes:
 - **Recording**: quality presets, codec, GIF quality, countdown,
   Retina downscale, microphone/system-audio defaults, camera
   defaults, click/key overlays, HUD position, environment
-  (sleep, dimming, desktop icons), source retention for Studio.
+  (sleep, dimming, desktop icons), Focus shortcut names, source
+  retention for Studio.
 - **Annotate**: default tool, arrow/text/counter styles,
   highlighter snap, palette, close-after-export, project
   retention note.
@@ -23,14 +24,13 @@ button — and every pane has its own Reset to Defaults. Panes:
 - **Quick Access**: card size, corner, auto-close interval,
   active-display behavior, pin appearance (border, shadow,
   corner radius).
-- **Shortcuts**: every global binding with live conflict badges,
-  the Future note for unshipped commands, and the native
-  ⌘⇧3/4/5 remapping hint.
+- **Shortcuts**: every global binding with live conflict badges
+  and the native ⌘⇧3/4/5 remapping hint.
 - **History**: retention (1 day / 1 week / 1 month / off),
   storage readout, clear actions.
-- **Advanced**: URL-command enable, Focus shortcut names, Clear
-  app-managed captured data (history, pins, staged temp files,
-  logs — never your exports or saved projects).
+- **Advanced**: URL-command enable and Clear app-managed captured
+  data (history, pins, staged temp files, logs — never your
+  exports or saved projects).
 - **About**: version, license, credits, and the no-network note.
 
 ## Naming templates

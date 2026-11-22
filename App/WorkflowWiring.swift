@@ -27,18 +27,13 @@ extension AppDelegate {
     /// and injects every cross-module callback. Called once from
     /// `setupServices` on the main actor.
     @MainActor
-    func wireWorkflow() {
+    func wireWorkflow() async {
         let manager = PinManager(store: pinStore)
         pinManager = manager
         wireSession(manager: manager)
         wireHistoryBrowser()
         wireServices()
-        Task { @MainActor [weak self, weak manager] in
-            guard let self, let manager else {
-                return
-            }
-            await self.activateWorkflow(manager: manager)
-        }
+        await activateWorkflow(manager: manager)
     }
 
     @MainActor
@@ -93,22 +88,32 @@ extension AppDelegate {
     }
 
     @MainActor
-    private func wireServices() {
+    func wireServices() {
         serviceProvider.onAnnotateURLs = { [weak self] urls in
-            Task { [weak self] in await self?.editorDocuments.open(urls: urls) }
+            Task { @MainActor [weak self] in
+                await self?.awaitSetup()
+                await self?.editorDocuments.open(urls: urls)
+            }
         }
         serviceProvider.onPinURLs = { [weak self] urls in
-            Task { [weak self] in
+            Task { @MainActor [weak self] in
+                await self?.awaitSetup()
                 for url in urls {
                     await self?.session.pinFile(url)
                 }
             }
         }
         serviceProvider.onAnnotateTIFF = { [weak self] data in
-            Task { [weak self] in self?.openTIFF(data, pin: false) }
+            Task { @MainActor [weak self] in
+                await self?.awaitSetup()
+                self?.openTIFF(data, pin: false)
+            }
         }
         serviceProvider.onPinTIFF = { [weak self] data in
-            Task { [weak self] in self?.openTIFF(data, pin: true) }
+            Task { @MainActor [weak self] in
+                await self?.awaitSetup()
+                self?.openTIFF(data, pin: true)
+            }
         }
         NSApplication.shared.servicesProvider = serviceProvider
     }

@@ -51,17 +51,12 @@ struct CaptureBenchmark {
             }
             return
         }
-        // Studio synthesis/exports are slow: only measure when asked.
-        let studio: [ScenarioResult]
-        if filter == nil || filter == "studio" || filter?.hasPrefix("studio-") == true {
-            studio = await StudioBenchmarkMeasure.measureStudio()
-        } else {
-            studio = []
-        }
-        emit(
-            capture: await measurePure(), editor: EditorBenchmarkMeasure.measureEditor(),
-            recording: RecordingBenchmarkMeasure.measureRecording(),
-            studio: studio, filter: filter)
+        let scopes = requestedSuites(for: filter)
+        let capture = scopes.contains(.capture) ? await measurePure() : []
+        let editor = scopes.contains(.editor) ? EditorBenchmarkMeasure.measureEditor() : []
+        let recording = scopes.contains(.recording) ? RecordingBenchmarkMeasure.measureRecording() : []
+        let studio = scopes.contains(.studio) ? await StudioBenchmarkMeasure.measureStudio() : []
+        emit(capture: capture, editor: editor, recording: recording, studio: studio, filter: filter)
     }
 
     private static func measurePure() async -> [ScenarioResult] {
@@ -156,10 +151,7 @@ struct CaptureBenchmark {
                 }
             }
         } else {
-            // No filter keeps the historical capture-only default; pass
-            // "editor", "recording", "studio" (or one scenario name) for
-            // the rest.
-            filtered = capture
+            filtered = capture + editor + recording + studio
         }
         let process = ProcessInfo.processInfo
         let report = Report(
@@ -277,6 +269,56 @@ struct CaptureBenchmark {
             exit(1)
         }
         return image
+    }
+}
+
+extension CaptureBenchmark {
+    private enum SuiteScope {
+        case capture
+        case editor
+        case recording
+        case studio
+    }
+
+    private static let recordingScenarios: Set<String> = [
+        "composite-frame", "gif-frame-encode", "journal-append-query", "audio-mix-1s", "recording-10min",
+    ]
+
+    private static let editorScenarios: Set<String> = [
+        "editor-open-4k", "editor-rerender", "editor-tile-20k", "editor-background-compose", "editor-pan-zoom-8k",
+    ]
+
+    private static let studioScenarios: Set<String> = [
+        "studio-graph-frame", "studio-graph-proxy", "studio-smart-zoom",
+        "studio-scrub-long", "studio-scrub-frame", "studio-export-short",
+        "studio-export-effects", "studio-export-3min",
+    ]
+
+    private static func requestedSuites(for filter: String?) -> Set<SuiteScope> {
+        guard let filter else {
+            return [.capture, .editor, .recording, .studio]
+        }
+        switch filter {
+        case "capture":
+            return [.capture]
+        case "editor":
+            return [.editor]
+        case "recording":
+            return [.recording]
+        case "studio":
+            return [.studio]
+        default:
+            if editorScenarios.contains(filter) || filter.hasPrefix("editor-") {
+                return [.editor]
+            }
+            if recordingScenarios.contains(filter) {
+                return [.recording]
+            }
+            if studioScenarios.contains(filter) || filter.hasPrefix("studio-") {
+                return [.studio]
+            }
+            return [.capture]
+        }
     }
 }
 

@@ -1,4 +1,7 @@
+import AVFoundation
 import CoreGraphics
+import CoreMedia
+import CoreVideo
 import Foundation
 import OCCore
 import OCExport
@@ -62,6 +65,123 @@ import Testing
         let encoded = try ImageEncoder.encode(card, format: .png, quality: 1)
         let decoded = try #require(ImageEncoder.decode(encoded))
         #expect(OCColorPolicy.classify(decoded.colorSpace) == .displayP3)
+    }
+
+    @Test func jpegFlattensNonRGBGrayscaleOverWhite() throws {
+        let graySpace = CGColorSpaceCreateDeviceGray()
+        guard
+            let context = CGContext(
+                data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+                space: graySpace, bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else {
+            Issue.record("Grayscale context unavailable")
+            return
+        }
+        context.setFillColor(gray: 0.5, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        let grayImage = try #require(context.makeImage())
+        let encoded = try ImageEncoder.encode(grayImage, format: .jpeg, quality: 0.9)
+        let decoded = try #require(ImageEncoder.decode(encoded))
+        #expect(decoded.width == 16 && decoded.height == 16)
+    }
+
+    @Test func jpegFlattensRGBWithNilOrAlphaFallback() throws {
+        // Construct a 1-channel grayscale+alpha image (non-RGB space with alpha)
+        let graySpace = CGColorSpaceCreateDeviceGray()
+        let bytes = [UInt8](repeating: 0, count: 16 * 16 * 2)
+        let provider = try #require(CGDataProvider(data: Data(bytes) as CFData))
+        let grayAlpha = try #require(
+            CGImage(
+                width: 16, height: 16, bitsPerComponent: 8, bitsPerPixel: 16, bytesPerRow: 32,
+                space: graySpace,
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let encoded = try ImageEncoder.encode(grayAlpha, format: .jpeg, quality: 0.9)
+        let decoded = try #require(ImageEncoder.decode(encoded))
+        let pixel = try #require(SyntheticCaptureImage.pixel(decoded, pointX: 4, pointY: 4))
+        #expect(pixel.red > 200 && pixel.green > 200 && pixel.blue > 200)
+    }
+
+    @Test func gifScalerHandlesNonRGBGrayscaleImage() throws {
+        let graySpace = CGColorSpaceCreateDeviceGray()
+        guard
+            let context = CGContext(
+                data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                space: graySpace, bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else {
+            Issue.record("Grayscale context unavailable")
+            return
+        }
+        context.setFillColor(gray: 0.5, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        let grayImage = try #require(context.makeImage())
+        let scaled = try #require(GIFEncoder.scaled(grayImage, scale: 0.5))
+        #expect(scaled.width == 16 && scaled.height == 16)
+    }
+}
+
+@Suite struct VideoEncoderAndTrimmerTests {
+    @Test func hevcSettingsOmitH264ProfileLevel() {
+        let hevc = MP4FileWriter.videoSettings(
+            width: 1920, height: 1080, frameRate: .fps30, codec: .hevc)
+        let hevcCompression = hevc[AVVideoCompressionPropertiesKey] as? [String: Any]
+        #expect(hevc[AVVideoCodecKey] as? AVVideoCodecType == .hevc)
+        #expect(hevcCompression?[AVVideoProfileLevelKey] == nil)
+
+        let h264 = MP4FileWriter.videoSettings(
+            width: 1920, height: 1080, frameRate: .fps30, codec: .h264)
+        let h264Compression = h264[AVVideoCompressionPropertiesKey] as? [String: Any]
+        #expect(h264[AVVideoCodecKey] as? AVVideoCodecType == .h264)
+        #expect(h264Compression?[AVVideoProfileLevelKey] as? String == AVVideoProfileLevelH264HighAutoLevel)
+    }
+
+    @Test func hevcCapabilityProbeValidatesCleanly() async {
+        await EncoderGate.run {
+            let verdict = await VideoCapability.validate(
+                width: 640, height: 480, frameRate: .fps30, codec: .hevc)
+            #expect(verdict.supported, "HEVC capability validation failed: \(verdict.reason ?? "unknown")")
+        }
+    }
+
+    @Test func trimMovieExportsAndHonorsCancellation() async throws {
+        try await EncoderGate.run {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("MediaTrimmerTests-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+
+            let source = root.appendingPathComponent("source.mp4")
+            let writer = MP4FileWriter()
+            try writer.start(url: source, width: 64, height: 64, frameRate: .fps30, codec: .h264)
+            for frameIndex in 0..<15 {
+                let buffer = try #require(makeSolidBuffer(width: 64, height: 64))
+                writer.append(buffer, at: CMTime(value: Int64(frameIndex * 20), timescale: 600))
+            }
+            _ = try await writer.finish()
+
+            let trimmed = root.appendingPathComponent("trimmed.mp4")
+            try await MediaTrimmer.trimMovie(source: source, destination: trimmed, start: 0, end: 0.3)
+            #expect(FileManager.default.fileExists(atPath: trimmed.path))
+
+            let cancelledDest = root.appendingPathComponent("cancelled.mp4")
+            do {
+                try await MediaTrimmer.trimMovie(
+                    source: source, destination: cancelledDest, start: 0, end: 0.3,
+                    isCancelled: { true })
+                Issue.record("expected recordingCancelled")
+            } catch let error as OCError {
+                #expect(error.code == .recordingCancelled)
+            }
+            #expect(!FileManager.default.fileExists(atPath: cancelledDest.path))
+        }
+    }
+
+    private func makeSolidBuffer(width: Int, height: Int) -> CVPixelBuffer? {
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, nil, &buffer)
+        guard status == kCVReturnSuccess else { return nil }
+        return buffer
     }
 }
 

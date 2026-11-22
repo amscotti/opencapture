@@ -60,6 +60,7 @@ extension RecordingService {
                 JournalEvent(
                     kind: .key, outputTime: output,
                     keyLabel: label, keyIsShortcut: isShortcut))
+            callbacks.onKeyChord?(label)
         }
     }
 
@@ -200,6 +201,7 @@ extension RecordingService {
         let decisions = FlattenedDecisions(
             cursor: config.cursor, cursorScale: 1,
             clicks: config.clicks, keysVisible: config.keys != nil,
+            keyTheme: config.keys?.theme ?? .dark,
             camera: config.camera == nil ? nil : CameraEditDecision(),
             micGain: 1, systemGain: 1, monoMix: config.mic?.mono ?? false)
         if config.flavor == .gif {

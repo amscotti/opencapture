@@ -22,22 +22,41 @@ public enum LoupeSampler {
         guard !clipped.isNull, clipped.width >= 1, clipped.height >= 1 else {
             return nil
         }
-        guard let tile = frozen.cropping(to: clipped.integral) else {
+        let cropRect = clipped.integral
+        guard let tile = frozen.cropping(to: cropRect) else {
             return nil
         }
         let size = Int(diameter.rounded(.up))
+        let space =
+            (frozen.colorSpace?.model == .rgb ? frozen.colorSpace : nil)
+            ?? CGColorSpace(name: CGColorSpace.sRGB)
+            ?? CGColorSpaceCreateDeviceRGB()
         guard
             let context = CGContext(
                 data: nil, width: size, height: size,
                 bitsPerComponent: 8, bytesPerRow: 0,
-                space: frozen.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                space: space,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else {
             return nil
         }
+        // Out-of-bounds areas near display edges stay black rather than
+        // stretching the clipped crop across the whole loupe diameter.
+        context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        let scale = CGFloat(size) / box
+        let destX = (cropRect.minX - origin.x) * scale
+        let destTopY = (cropRect.minY - origin.y) * scale
+        let destWidth = cropRect.width * scale
+        let destHeight = cropRect.height * scale
+        let destRect = CGRect(
+            x: destX,
+            y: CGFloat(size) - destTopY - destHeight,
+            width: destWidth,
+            height: destHeight)
         // Nearest-neighbor keeps individual pixels crisp under magnification.
         context.interpolationQuality = .none
-        context.draw(tile, in: CGRect(x: 0, y: 0, width: size, height: size))
+        context.draw(tile, in: destRect)
         return context.makeImage()
     }
 }

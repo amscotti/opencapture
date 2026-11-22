@@ -143,11 +143,14 @@ public struct RecordingHUDView: View {
                     level: model.micLevel,
                     isClipping: model.isMicClipping,
                     isMuted: model.isMicMuted)
-                if model.showsSystemMeter {
-                    RecordingMeterView(
-                        label: OCRecordingStrings.hudSystem,
-                        level: model.systemLevel)
+            }
+            if model.showsSystemMeter {
+                if !model.showsMicMeter {
+                    Divider().frame(height: 16)
                 }
+                RecordingMeterView(
+                    label: OCRecordingStrings.hudSystem,
+                    level: model.systemLevel)
             }
             if model.isCameraVisible {
                 Divider().frame(height: 16)

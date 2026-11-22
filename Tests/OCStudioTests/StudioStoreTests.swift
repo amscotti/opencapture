@@ -1,5 +1,6 @@
 import Foundation
 import OCCore
+import OCRecording
 import OCStudio
 import Testing
 
@@ -176,5 +177,69 @@ import Testing
         } catch let error as OCError {
             #expect(error.code == .projectCorrupt)
         }
+    }
+
+    @Test func screenStartOutputDecodesZeroDefaultAndRoundTrips() throws {
+        let legacyJSON =
+            #"{"kind":"bundle","files":{"screen":"screen.mp4"},"width":100,"height":100,"duration":5,"frameRate":30}"#
+        let legacy = try JSONDecoder().decode(StudioSource.self, from: Data(legacyJSON.utf8))
+        #expect(legacy.screenStartOutput == 0)
+
+        var doc = document()
+        doc.source.screenStartOutput = 0.42
+        let root = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let package = root.appendingPathComponent("offset.ocproj", isDirectory: true)
+        try stageSources(packageURL: package)
+        _ = try StudioStore.save(document: doc, packageURL: package, appVersion: "0.1.0")
+        let reopened = try StudioStore.open(packageURL: package)
+        #expect(abs(reopened.document.source.screenStartOutput - 0.42) < 0.000_001)
+    }
+
+    @Test func createFromBundleStagesTracksAndPreservesScreenStartOutput() async throws {
+        let root = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bundle = root.appendingPathComponent("take.ocrec", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        try Data("screen-bytes".utf8).write(to: bundle.appendingPathComponent(SourceBundleLayout.screenTrack))
+        try Data("mic-bytes".utf8).write(to: bundle.appendingPathComponent(SourceBundleLayout.micTrack(segment: 0)))
+        try Data("cam-bytes".utf8).write(to: bundle.appendingPathComponent(SourceBundleLayout.cameraTrack))
+        let journal = EventJournalDocument(events: [
+            JournalEvent(
+                kind: .camera, outputTime: 1.0,
+                camera: CameraEditDecision(
+                    shape: .circle,
+                    rect: NormalizedRect(x: 0.7, y: 0.2, width: 0.2, height: 0.2),
+                    mirrored: true
+                ))
+        ])
+        try JSONEncoder().encode(journal).write(to: bundle.appendingPathComponent(SourceBundleLayout.journalFilename))
+        let manifest = SourceBundleManifest(
+            target: .display(displayID: 1), preset: .balanced1080p30, codec: .h264,
+            outputWidth: 1920, outputHeight: 1080, frameRate: .fps30, outputDuration: 5.0,
+            hasMicTrack: true, micSegments: [SourceBundleLayout.micTrack(segment: 0)],
+            micSegmentStarts: [0.1], hasSystemTrack: false, systemStartOutput: 0,
+            screenStartOutput: 0.35, hasCameraTrack: true
+        )
+        try JSONEncoder().encode(manifest).write(
+            to: bundle.appendingPathComponent(SourceBundleLayout.manifestFilename))
+
+        let package = root.appendingPathComponent("created.ocproj", isDirectory: true)
+        let loaded = try await StudioStore.createFromBundle(bundleURL: bundle, packageURL: package)
+        #expect(StudioStore.isStudioProject(url: package))
+        #expect(abs(loaded.document.source.screenStartOutput - 0.35) < 0.000_001)
+        #expect(abs(loaded.document.source.duration - 4.65) < 0.000_001)
+        #expect(loaded.document.segments.count == 1)
+        #expect(abs((loaded.document.segments.first?.sourceStart ?? -1) - 0) < 0.000_001)
+        #expect(abs((loaded.document.segments.first?.sourceEnd ?? -1) - 4.65) < 0.000_001)
+        #expect(loaded.document.source.files.mic == [SourceBundleLayout.micTrack(segment: 0)])
+        #expect(loaded.document.source.files.micStarts == [0.1])
+        #expect(loaded.document.source.files.camera == SourceBundleLayout.cameraTrack)
+        #expect(loaded.document.camera?.shape == .circle)
+        #expect(loaded.document.camera?.mirrored == true)
+        #expect(FileManager.default.fileExists(atPath: loaded.sourceURL(name: SourceBundleLayout.screenTrack).path))
+
+        let reopened = try StudioStore.open(packageURL: package)
+        #expect(reopened.document == loaded.document)
     }
 }

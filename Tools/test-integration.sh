@@ -10,7 +10,7 @@
 # headless/permission); anything else fails.
 set -eu
 
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 RESULT_DIR="$ROOT/build/integration"
 RECORD_DIR="$RESULT_DIR/record"
 UI_DIR="$RESULT_DIR/ui"

@@ -13,13 +13,13 @@ import UniformTypeIdentifiers
 public struct EditorCanvasView: View {
     @Bindable var model: EditorModel
     @Environment(\.colorScheme) private var colorScheme
-    @State private var controller: CanvasController?
+    @State private var controller: CanvasController
     @State private var dropHighlight = false
     @State private var gestureZoomBase: Double?
-    @FocusState private var canvasFocused: Bool
 
     public init(model: EditorModel) {
         self.model = model
+        self._controller = State(initialValue: CanvasController(model: model))
     }
 
     public var body: some View {
@@ -33,10 +33,6 @@ public struct EditorCanvasView: View {
                     alignment: .center)
             }
             .background(canvasBackground)
-            .focusable()
-            .focused($canvasFocused)
-            .onAppear { canvasFocused = true }
-            .onKeyPress { press in handleKey(press) }
             .gesture(
                 MagnificationGesture()
                     .onChanged { value in
@@ -85,17 +81,20 @@ public struct EditorCanvasView: View {
 
     private var canvasContent: some View {
         ZStack(alignment: .topLeading) {
-            if let image = model.renderedImage, let geometry = geometry(image: image) {
+            if let fullImage = model.renderedImage,
+                let display = model.displayCGImage ?? model.renderedImage
+            {
+                let geometry = model.canvasGeometry(fullImage: fullImage)
                 CanvasSurfaceRepresentable(
                     model: model,
-                    controller: controller(for: model),
+                    controller: activeController,
                     geometry: geometry,
-                    image: image
+                    image: display
                 )
                 .frame(width: geometry.displayedSize.width, height: geometry.displayedSize.height)
                 CanvasOverlaysView(
                     model: model,
-                    controller: controller(for: model),
+                    controller: activeController,
                     geometry: geometry
                 )
                 .frame(width: geometry.displayedSize.width, height: geometry.displayedSize.height)
@@ -104,115 +103,11 @@ public struct EditorCanvasView: View {
         }
     }
 
-    private func controller(for model: EditorModel) -> CanvasController {
-        if let controller {
-            return controller
+    private var activeController: CanvasController {
+        if controller.model !== model {
+            controller.model = model
         }
-        let created = CanvasController(model: model)
-        // Assigned on next update; the representable reads it then.
-        Task { @MainActor in self.controller = created }
-        return created
-    }
-
-    private func geometry(image: CGImage) -> CanvasGeometry? {
-        CanvasGeometry(
-            extent: model.document.contentExtent,
-            imageSize: CGSize(width: image.width, height: image.height),
-            proxyScale: model.proxyPolicy.scale,
-            zoom: model.zoom,
-            imageOrigin: .zero)
-    }
-
-    // MARK: - Keyboard (WF-11)
-
-    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        // Inline editing owns every key.
-        guard model.editingTextID == nil else {
-            return .ignored
-        }
-        let flags = press.modifiers
-        let command = flags.contains(.command)
-        let control = flags.contains(.control)
-        if command, press.characters.lowercased() == "d" {
-            model.duplicateSelection()
-            return .handled
-        }
-        // ⌘/⌃ combinations belong to the menu bar (copy/paste/undo).
-        guard
-            EditorShortcuts.mayHandleKey(
-                isEditingText: false, isComposing: false, hasCommandOrControl: command || control
-            )
-        else {
-            return .ignored
-        }
-        if handleNavigationKey(press) {
-            return .handled
-        }
-        return handleCharacterKey(press)
-    }
-
-    /// Delete, arrows, and Return-during-crop. True when handled.
-    private func handleNavigationKey(_ press: KeyPress) -> Bool {
-        if press.key == .delete || press.key == .deleteForward {
-            model.deleteSelection()
-            return true
-        }
-        let step = press.modifiers.contains(.shift) ? 10.0 : 1.0
-        if press.key == .leftArrow {
-            model.nudgeSelection(deltaX: -step, deltaY: 0)
-            return true
-        }
-        if press.key == .rightArrow {
-            model.nudgeSelection(deltaX: step, deltaY: 0)
-            return true
-        }
-        if press.key == .upArrow {
-            model.nudgeSelection(deltaX: 0, deltaY: -step)
-            return true
-        }
-        if press.key == .downArrow {
-            model.nudgeSelection(deltaX: 0, deltaY: step)
-            return true
-        }
-        if press.key == .return, model.cropSession != nil {
-            model.commitCrop()
-            return true
-        }
-        // Tab cycles the object selection (⇧Tab reverses) without
-        // leaving the canvas; brackets are the focus-safe fallback.
-        if press.key == .tab {
-            model.cycleSelection(reverse: press.modifiers.contains(.shift))
-            return true
-        }
-        return false
-    }
-
-    /// Single-character tool and size shortcuts.
-    private func handleCharacterKey(_ press: KeyPress) -> KeyPress.Result {
-        let characters = press.characters
-        guard characters.count == 1 else {
-            return .ignored
-        }
-        if let tool = EditorShortcuts.tool(for: characters) {
-            if tool == .crop {
-                model.beginCrop()
-            } else {
-                model.tool = tool
-            }
-            return .handled
-        }
-        if model.applySizeShortcut(characters) {
-            return .handled
-        }
-        if characters == "[" {
-            model.cycleSelection(reverse: true)
-            return .handled
-        }
-        if characters == "]" {
-            model.cycleSelection(reverse: false)
-            return .handled
-        }
-        return .ignored
+        return controller
     }
 
     // MARK: - Drop (combine images)

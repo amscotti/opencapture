@@ -135,39 +135,74 @@ extension EditorModel {
     }
 
     public var canPasteObjects: Bool {
-        objectPasteboard.data(forType: AnnotationPasteboard.objectsType) != nil
+        if objectPasteboard.data(forType: AnnotationPasteboard.objectsType) != nil {
+            return true
+        }
+        return pasteboardClipboardImage() != nil
     }
 
     public func pasteObjectsFromPasteboard() -> Bool {
-        guard let data = objectPasteboard.data(forType: AnnotationPasteboard.objectsType) else {
-            return false
-        }
-        // Current payload carries objects plus asset pixels; the legacy
-        // bare-array form pastes without cross-document assets.
-        let payload: AnnotationObjectPayload
-        if let current = try? JSONDecoder().decode(AnnotationObjectPayload.self, from: data) {
-            payload = current
-        } else if let legacy = try? JSONDecoder().decode([AnnotationObject].self, from: data) {
-            payload = AnnotationObjectPayload(objects: legacy, assets: [:])
-        } else {
-            return false
-        }
-        guard !payload.objects.isEmpty else {
-            return false
-        }
-        var newIDs: [UUID] = []
-        for object in payload.objects {
-            let shifted = reidentified(ObjectTransforms.shift(object, by: CGVector(dx: 16, dy: 16)))
-            guard let copy = resolvePastedAssets(for: shifted, carried: payload.assets) else {
-                continue
+        if let data = objectPasteboard.data(forType: AnnotationPasteboard.objectsType) {
+            // Current payload carries objects plus asset pixels; the legacy
+            // bare-array form pastes without cross-document assets.
+            let payload: AnnotationObjectPayload
+            if let current = try? JSONDecoder().decode(AnnotationObjectPayload.self, from: data) {
+                payload = current
+            } else if let legacy = try? JSONDecoder().decode([AnnotationObject].self, from: data) {
+                payload = AnnotationObjectPayload(objects: legacy, assets: [:])
+            } else {
+                return false
             }
-            newIDs.append(copy.id)
-            perform(AddObjectCommand(object: copy))
-        }
-        if !newIDs.isEmpty {
+            guard !payload.objects.isEmpty else {
+                return false
+            }
+            var newIDs: [UUID] = []
+            var commands: [AddObjectCommand] = []
+            for object in payload.objects {
+                let shifted = reidentified(ObjectTransforms.shift(object, by: CGVector(dx: 16, dy: 16)))
+                guard let copy = resolvePastedAssets(for: shifted, carried: payload.assets) else {
+                    continue
+                }
+                newIDs.append(copy.id)
+                commands.append(AddObjectCommand(object: copy))
+            }
+            guard !commands.isEmpty else {
+                return false
+            }
+            if commands.count == 1 {
+                perform(commands[0])
+            } else {
+                perform(BatchAnnotationCommand(label: "Paste", commands: commands))
+            }
             selection = Set(newIDs)
+            return true
         }
-        return !newIDs.isEmpty
+        if let image = pasteboardClipboardImage() {
+            dropImage(image)
+            return true
+        }
+        return false
+    }
+
+    private func pasteboardClipboardImage() -> CGImage? {
+        if let tiff = objectPasteboard.data(forType: .tiff),
+            let nsImage = NSImage(data: tiff),
+            let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        {
+            return cgImage
+        }
+        if let png = objectPasteboard.data(forType: .png),
+            let decoded = AnnotationRaster.image(from: png)
+        {
+            return decoded
+        }
+        if let images = objectPasteboard.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage],
+            let nsImage = images.first,
+            let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        {
+            return cgImage
+        }
+        return nil
     }
 
     /// Gives a pasted image object its own asset in this document:
@@ -197,5 +232,114 @@ extension EditorModel {
             return nil
         }
         return object
+    }
+
+    // MARK: - Move, delete, duplicate, z-order
+
+    public func moveSelection(by delta: CGVector, axisLock: Bool) {
+        let adjusted: CGVector
+        if axisLock {
+            if abs(delta.dx) >= abs(delta.dy) {
+                adjusted = CGVector(dx: delta.dx, dy: 0)
+            } else {
+                adjusted = CGVector(dx: 0, dy: delta.dy)
+            }
+        } else {
+            adjusted = delta
+        }
+        guard adjusted.dx != 0 || adjusted.dy != 0 else {
+            return
+        }
+        var moves: [MoveSelectionCommand.Move] = []
+        for id in selection {
+            guard let object = document.object(id: id) else {
+                continue
+            }
+            moves.append(
+                MoveSelectionCommand.Move(
+                    before: object, after: ObjectTransforms.shift(object, by: adjusted)))
+        }
+        guard !moves.isEmpty else {
+            return
+        }
+        perform(MoveSelectionCommand(moves: moves, gestureID: movementGestureID, label: EditorStrings.moveObjects))
+    }
+
+    public func nudgeSelection(deltaX: Double, deltaY: Double) {
+        moveSelection(by: CGVector(dx: deltaX, dy: deltaY), axisLock: false)
+    }
+
+    public func deleteSelection() {
+        guard !selection.isEmpty else {
+            return
+        }
+        perform(RemoveObjectsCommand(ids: Array(selection), from: document))
+        selection.removeAll()
+    }
+
+    public func duplicateSelection() {
+        guard !selection.isEmpty else {
+            return
+        }
+        var commands: [AddObjectCommand] = []
+        var newIDs: [UUID] = []
+        for id in selection {
+            guard let object = document.object(id: id) else {
+                continue
+            }
+            let copy = reidentified(ObjectTransforms.shift(object, by: CGVector(dx: 16, dy: 16)))
+            newIDs.append(copy.id)
+            commands.append(AddObjectCommand(object: copy))
+        }
+        guard !commands.isEmpty else {
+            return
+        }
+        if commands.count == 1 {
+            perform(commands[0])
+        } else {
+            perform(BatchAnnotationCommand(label: "Duplicate", commands: commands))
+        }
+        selection = Set(newIDs)
+    }
+
+    func reidentified(_ object: AnnotationObject) -> AnnotationObject {
+        let id = UUID()
+        switch object {
+        case .arrow, .line, .shape, .pencil, .highlighter:
+            return reidentifiedStroke(object, id: id)
+        case .text, .counter, .spotlight, .obscure, .image, .unknown:
+            return reidentifiedPlaced(object, id: id)
+        }
+    }
+
+    func reidentifiedStroke(_ object: AnnotationObject, id: UUID) -> AnnotationObject {
+        switch object {
+        case .arrow(_, let payload): return .arrow(id: id, object: payload)
+        case .line(_, let payload): return .line(id: id, object: payload)
+        case .shape(_, let payload): return .shape(id: id, object: payload)
+        case .pencil(_, let payload): return .pencil(id: id, object: payload)
+        case .highlighter(_, let payload): return .highlighter(id: id, object: payload)
+        default: fatalError("unreachable: duplicate routes only stroke objects here")
+        }
+    }
+
+    func reidentifiedPlaced(_ object: AnnotationObject, id: UUID) -> AnnotationObject {
+        switch object {
+        case .text(_, let payload): return .text(id: id, object: payload)
+        case .counter(_, let payload): return .counter(id: id, object: payload)
+        case .spotlight(_, let payload): return .spotlight(id: id, object: payload)
+        case .obscure(_, let payload): return .obscure(id: id, object: payload)
+        case .image(_, let payload): return .image(id: id, object: payload)
+        case .unknown(_, let type, let raw): return .unknown(id: id, type: type, raw: raw)
+        default: fatalError("unreachable: duplicate routes only placed objects here")
+        }
+    }
+
+    public func moveSelectionZ(_ move: DocumentEdits.ZMove) {
+        for id in selection {
+            if let command = DocumentEdits.move(document, id: id, move) {
+                perform(command)
+            }
+        }
     }
 }

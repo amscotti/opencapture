@@ -6,6 +6,15 @@ import ImageIO
 /// Kept in one place so resampling policy never drifts between the
 /// interactive command and the saved bytes.
 public enum AnnotationRaster {
+    /// Returns `image`'s RGB color space, falling back to sRGB for grayscale,
+    /// indexed, CMYK, or missing color spaces so bitmap contexts support RGBA drawing.
+    public static func workingColorSpace(for image: CGImage) -> CGColorSpace {
+        if let space = image.colorSpace, space.model == .rgb {
+            return space
+        }
+        return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    }
+
     /// Scales `image` to `size` with high-quality interpolation.
     public static func resample(_ image: CGImage, to size: CGSize) -> CGImage? {
         let width = Int(size.width.rounded())
@@ -13,7 +22,7 @@ public enum AnnotationRaster {
         guard width >= 1, height >= 1 else {
             return nil
         }
-        let space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let space = workingColorSpace(for: image)
         guard
             let context = CGContext(
                 data: nil, width: width, height: height,
@@ -40,7 +49,7 @@ public enum AnnotationRaster {
         }
         let outWidth = swapped ? height : width
         let outHeight = swapped ? width : height
-        let space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let space = workingColorSpace(for: image)
         guard
             let context = CGContext(
                 data: nil, width: outWidth, height: outHeight,

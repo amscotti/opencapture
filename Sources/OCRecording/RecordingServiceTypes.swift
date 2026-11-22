@@ -31,6 +31,7 @@ public struct RecordingCallbacks: Sendable {
     public var onMicLevel: (@Sendable (Float) -> Void)?
     public var onSystemLevel: (@Sendable (Float) -> Void)?
     public var onMicSilent: (@Sendable (Bool) -> Void)?
+    public var onKeyChord: (@Sendable (String) -> Void)?
     public var onPhase: (@Sendable (RecordingPhase) -> Void)?
     /// The screen stream stopped unexpectedly (target closed, display
     /// slept). Reported once with the platform error description so the
@@ -42,6 +43,7 @@ public struct RecordingCallbacks: Sendable {
         onMicLevel: (@Sendable (Float) -> Void)? = nil,
         onSystemLevel: (@Sendable (Float) -> Void)? = nil,
         onMicSilent: (@Sendable (Bool) -> Void)? = nil,
+        onKeyChord: (@Sendable (String) -> Void)? = nil,
         onPhase: (@Sendable (RecordingPhase) -> Void)? = nil,
         onStreamStopped: (@Sendable (String) -> Void)? = nil
     ) {
@@ -49,6 +51,7 @@ public struct RecordingCallbacks: Sendable {
         self.onMicLevel = onMicLevel
         self.onSystemLevel = onSystemLevel
         self.onMicSilent = onMicSilent
+        self.onKeyChord = onKeyChord
         self.onPhase = onPhase
         self.onStreamStopped = onStreamStopped
     }

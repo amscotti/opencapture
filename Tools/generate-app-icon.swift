@@ -1,13 +1,11 @@
-#!/usr/bin/env swift
-// Generates the original OpenCapture AppIcon set from code (no copied assets).
+#!/usr/bin/env swift  // Generates the original OpenCapture AppIcon set from code (no copied assets).
 //
-// Design (documented in docs/design/brand-provenance.md): a full-bleed
-// diagonal gradient in the product blue family, a white viewfinder ring
-// with crosshair ticks, and a small accent dot. macOS applies the icon
-// shape mask, so the master is square full-bleed.
+// Design: a full-bleed diagonal gradient in the product blue family, a white
+// viewfinder ring with crosshair ticks, and a small accent dot. macOS applies
+// the icon shape mask, so the base image is square full-bleed.
 //
 // Usage: xcrun swift Tools/generate-app-icon.swift
-// Writes App/Assets.xcassets/AppIcon.appiconset/ (1024 master + sips scales).
+// Writes App/Assets.xcassets/AppIcon.appiconset/ (1024 base + sips scales).
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -24,27 +22,19 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-/// Renders the 1024 master.
-func renderMaster(size: Int) -> CGImage? {
-    let side = CGFloat(size)
-    let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-    guard
-        let context = CGContext(
-            data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
-            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    else {
-        return nil
-    }
-    // Background: diagonal gradient, deep navy to product blue.
+/// Draws the background diagonal gradient and upper-left inner glow.
+func drawBackground(in context: CGContext, space: CGColorSpace, side: CGFloat) -> Bool {
     let top = CGColor(srgbRed: 0.11, green: 0.24, blue: 0.75, alpha: 1)
     let bottom = CGColor(srgbRed: 0.05, green: 0.10, blue: 0.38, alpha: 1)
     guard let gradient = CGGradient(colorsSpace: space, colors: [top, bottom] as CFArray, locations: [0, 1]) else {
-        return nil
+        return false
     }
     context.drawLinearGradient(
-        gradient, start: CGPoint(x: 0, y: side), end: CGPoint(x: side, y: 0),
+        gradient,
+        start: CGPoint(x: 0, y: side),
+        end: CGPoint(x: side, y: 0),
         options: [])
-    // Soft inner glow, upper-left.
+
     let glow = CGColor(srgbRed: 0.45, green: 0.60, blue: 1.0, alpha: 0.35)
     guard
         let glowGradient = CGGradient(
@@ -52,52 +42,88 @@ func renderMaster(size: Int) -> CGImage? {
             colors: [glow, CGColor(srgbRed: 0.45, green: 0.60, blue: 1.0, alpha: 0)] as CFArray,
             locations: [0, 1])
     else {
-        return nil
+        return false
     }
+    let glowCenter = CGPoint(x: side * 0.32, y: side * 0.68)
     context.drawRadialGradient(
-        glowGradient, startCenter: CGPoint(x: side * 0.32, y: side * 0.68),
-        startRadius: 0, endCenter: CGPoint(x: side * 0.32, y: side * 0.68),
-        endRadius: side * 0.55, options: [])
+        glowGradient,
+        startCenter: glowCenter,
+        startRadius: 0,
+        endCenter: glowCenter,
+        endRadius: side * 0.55,
+        options: [])
+    return true
+}
 
+/// Draws the viewfinder ring, diagonal crosshair ticks, and flash accent dot.
+func drawViewfinder(in context: CGContext, side: CGFloat) {
     let center = CGPoint(x: side / 2, y: side / 2)
     let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
     context.setStrokeColor(white)
     context.setLineCap(.round)
 
-    // Viewfinder ring.
     let ringRadius = side * 0.30
     context.setLineWidth(side * 0.052)
-    context.strokeEllipse(in: CGRect(
-        x: center.x - ringRadius, y: center.y - ringRadius,
-        width: ringRadius * 2, height: ringRadius * 2))
+    context.strokeEllipse(
+        in: CGRect(
+            x: center.x - ringRadius,
+            y: center.y - ringRadius,
+            width: ringRadius * 2,
+            height: ringRadius * 2))
 
-    // Crosshair ticks at four diagonals, inside the ring.
     context.setLineWidth(side * 0.030)
     let tickInner = ringRadius * 0.42
     let tickOuter = ringRadius * 0.74
     for angle in [45.0, 135.0, 225.0, 315.0] {
         let radians = angle * .pi / 180
         let direction = CGVector(dx: cos(radians), dy: sin(radians))
-        context.move(to: CGPoint(
-            x: center.x + direction.dx * tickInner, y: center.y + direction.dy * tickInner))
-        context.addLine(to: CGPoint(
-            x: center.x + direction.dx * tickOuter, y: center.y + direction.dy * tickOuter))
+        context.move(
+            to: CGPoint(
+                x: center.x + direction.dx * tickInner,
+                y: center.y + direction.dy * tickInner))
+        context.addLine(
+            to: CGPoint(
+                x: center.x + direction.dx * tickOuter,
+                y: center.y + direction.dy * tickOuter))
         context.strokePath()
     }
 
-    // Accent dot: capture flash, lower-right of the ring.
     let dotCenter = CGPoint(
-        x: center.x + ringRadius * 0.78, y: center.y - ringRadius * 0.78)
+        x: center.x + ringRadius * 0.78,
+        y: center.y - ringRadius * 0.78)
     let dotRadius = side * 0.055
+    let dotRect = CGRect(
+        x: dotCenter.x - dotRadius,
+        y: dotCenter.y - dotRadius,
+        width: dotRadius * 2,
+        height: dotRadius * 2)
     context.setFillColor(CGColor(srgbRed: 0.35, green: 0.70, blue: 1.0, alpha: 1))
-    context.fillEllipse(in: CGRect(
-        x: dotCenter.x - dotRadius, y: dotCenter.y - dotRadius,
-        width: dotRadius * 2, height: dotRadius * 2))
+    context.fillEllipse(in: dotRect)
     context.setStrokeColor(white)
     context.setLineWidth(side * 0.016)
-    context.strokeEllipse(in: CGRect(
-        x: dotCenter.x - dotRadius, y: dotCenter.y - dotRadius,
-        width: dotRadius * 2, height: dotRadius * 2))
+    context.strokeEllipse(in: dotRect)
+}
+
+/// Renders the 1024 base icon.
+func renderBaseIcon(size: Int) -> CGImage? {
+    let side = CGFloat(size)
+    let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    guard
+        let context = CGContext(
+            data: nil,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else {
+        return nil
+    }
+    guard drawBackground(in: context, space: space, side: side) else {
+        return nil
+    }
+    drawViewfinder(in: context, side: side)
     return context.makeImage()
 }
 
@@ -136,15 +162,17 @@ do {
     fail("cannot create \(setDir): \(error)")
 }
 
-guard let master = renderMaster(size: 1024) else {
-    fail("master render failed")
+guard let baseIcon = renderBaseIcon(size: 1024) else {
+    fail("base icon render failed")
 }
-writePNG(master, to: "\(setDir)/icon-1024.png")
+writePNG(baseIcon, to: "\(setDir)/icon-1024.png")
 for pixels in [16, 32, 64, 128, 256, 512] {
     run(
         "/usr/bin/sips",
-        ["-z", "\(pixels)", "\(pixels)", "\(setDir)/icon-1024.png",
-         "--out", "\(setDir)/icon-\(pixels).png"])
+        [
+            "-z", "\(pixels)", "\(pixels)", "\(setDir)/icon-1024.png",
+            "--out", "\(setDir)/icon-\(pixels).png",
+        ])
 }
 
 let contents = """

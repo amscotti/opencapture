@@ -111,116 +111,150 @@ extension ObjectDrawer {
     // MARK: Compositing effects
 
     mutating func applySpotlight(_ spotlight: SpotlightObject) {
-        guard let snapshot = context.makeImage() else {
-            return
-        }
+        let canvasRect = CGRect(origin: .zero, size: CGSize(width: context.width, height: context.height))
         let hole = mapping.rect(spotlight.rect.cgRect)
+        let dimColor =
+            AnnotationColor(red: 0, green: 0, blue: 0, alpha: spotlight.dimAlpha).cgColor(in: space)
+            ?? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: CGFloat(spotlight.dimAlpha))
         context.saveGState()
-        context.setFillColor(CGColor(gray: 0, alpha: CGFloat(spotlight.dimAlpha)))
-        context.fill(
-            CGRect(
-                origin: .zero,
-                size: CGSize(
-                    width: context.width, height: context.height)))
-        // Punch the rounded hole back to the snapshot: clear, then draw
-        // the snapshot clipped to the hole.
-        context.saveGState()
-        let path = CGPath(
-            roundedRect: hole,
-            cornerWidth: CGFloat(spotlight.cornerRadius),
-            cornerHeight: CGFloat(spotlight.cornerRadius), transform: nil)
-        context.addPath(path)
-        context.clip()
-        context.setBlendMode(.clear)
-        context.fill(
-            CGRect(
-                origin: .zero,
-                size: CGSize(
-                    width: context.width, height: context.height)))
-        context.restoreGState()
-        context.saveGState()
-        context.addPath(path)
-        context.clip()
+        context.setFillColor(dimColor)
         context.setBlendMode(.normal)
-        context.draw(
-            snapshot,
-            in: CGRect(
-                origin: .zero,
-                size: CGSize(
-                    width: context.width, height: context.height)))
-        context.restoreGState()
+        if hole.isNull || hole.isEmpty {
+            context.fill(canvasRect)
+        } else {
+            let maxCorner = min(hole.width, hole.height) / 2
+            let radius = min(max(CGFloat(spotlight.cornerRadius), 0), maxCorner)
+            let path = CGMutablePath()
+            path.addRect(canvasRect)
+            if radius > 0 {
+                path.addRoundedRect(in: hole, cornerWidth: radius, cornerHeight: radius)
+            } else {
+                path.addRect(hole)
+            }
+            context.addPath(path)
+            context.fillPath(using: .evenOdd)
+        }
         context.restoreGState()
     }
 
     mutating func applyObscure(_ obscure: ObscureObject) {
-        let mask = mapping.rect(obscure.rect.cgRect)
-            .intersection(
-                CGRect(
-                    origin: .zero,
-                    size: CGSize(
-                        width: context.width, height: context.height)))
+        let canvasBounds = CGRect(origin: .zero, size: CGSize(width: context.width, height: context.height))
+        let mask = mapping.rect(obscure.rect.cgRect).intersection(canvasBounds)
         guard !mask.isNull, !mask.isEmpty else {
             return
         }
         switch obscure.effect {
         case .opaqueFill:
-            guard var fill = color(obscure.fill) else {
-                return
-            }
-            // Unconditionally solid: force full opacity even if the
-            // stored color carries an alpha.
-            let opaqueComponents = Array((fill.components ?? [0, 0, 0, 1]).prefix(3)) + [1.0]
-            fill =
-                CGColor(colorSpace: fill.colorSpace ?? space, components: opaqueComponents)
-                ?? CGColor(gray: 0, alpha: 1)
+            let solid = AnnotationColor(
+                red: obscure.fill.red, green: obscure.fill.green, blue: obscure.fill.blue, alpha: 1)
+            let fill =
+                solid.cgColor(in: space)
+                ?? CGColor(srgbRed: solid.red, green: solid.green, blue: solid.blue, alpha: 1)
             context.saveGState()
             context.setFillColor(fill)
             context.setBlendMode(.normal)
             context.fill(mask)
             context.restoreGState()
         case .pixelate, .blur:
-            guard
-                let snapshot = context.makeImage(),
-                let filtered = filteredSnapshot(snapshot, effect: obscure.effect, intensity: obscure.intensity)
-            else {
-                return
-            }
-            context.saveGState()
-            context.clip(to: mask)
-            context.draw(
-                filtered,
-                in: CGRect(
-                    origin: .zero,
-                    size: CGSize(
-                        width: context.width, height: context.height)))
-            context.restoreGState()
+            applyFilteredObscure(obscure, mask: mask, canvasBounds: canvasBounds)
         }
     }
 
-    private func filteredSnapshot(_ image: CGImage, effect: ObscureEffect, intensity: Double) -> CGImage? {
-        let input = CIImage(cgImage: image)
+    private struct RegionFilterParams {
+        var canvasBounds: CGRect
+        var pad: CGFloat
+        var effect: ObscureEffect
+        var intensity: Double
+        var forceSoftware: Bool
+    }
+
+    private mutating func applyFilteredObscure(
+        _ obscure: ObscureObject, mask: CGRect, canvasBounds: CGRect
+    ) {
+        guard let snapshot = context.makeImage() else {
+            return
+        }
+        let pixelMask = mask.integral.intersection(canvasBounds)
+        guard !pixelMask.isNull, !pixelMask.isEmpty else {
+            return
+        }
+        let intensity = max(CGFloat(obscure.intensity), 1)
+        let pad = obscure.effect == .blur ? ceil(intensity * 2) : ceil(intensity)
+        let useSoftwareOnly = pixelMask.width > 16_384 || pixelMask.height > 16_384
+        let params = RegionFilterParams(
+            canvasBounds: canvasBounds, pad: pad, effect: obscure.effect,
+            intensity: Double(intensity), forceSoftware: useSoftwareOnly)
+        context.saveGState()
+        context.clip(to: mask)
+        if !useSoftwareOnly, let filtered = filteredRegion(snapshot, outputRect: pixelMask, params: params) {
+            context.draw(filtered, in: pixelMask)
+        } else {
+            drawFilteredTiles(snapshot, pixelMask: pixelMask, params: params)
+        }
+        context.restoreGState()
+    }
+
+    private mutating func drawFilteredTiles(
+        _ snapshot: CGImage, pixelMask: CGRect, params: RegionFilterParams
+    ) {
+        var tileParams = params
+        tileParams.forceSoftware = true
+        let tileLimit: CGFloat = 4096
+        var tileY = pixelMask.minY
+        while tileY < pixelMask.maxY {
+            let tileHeight = min(tileLimit, pixelMask.maxY - tileY)
+            var tileX = pixelMask.minX
+            while tileX < pixelMask.maxX {
+                let tileWidth = min(tileLimit, pixelMask.maxX - tileX)
+                let tileRect = CGRect(x: tileX, y: tileY, width: tileWidth, height: tileHeight)
+                if let tile = filteredRegion(snapshot, outputRect: tileRect, params: tileParams) {
+                    context.draw(tile, in: tileRect)
+                }
+                tileX += tileLimit
+            }
+            tileY += tileLimit
+        }
+    }
+
+    private func filteredRegion(
+        _ snapshot: CGImage, outputRect: CGRect, params: RegionFilterParams
+    ) -> CGImage? {
+        let paddedContextRect = outputRect.insetBy(dx: -params.pad, dy: -params.pad)
+            .intersection(params.canvasBounds)
+        guard !paddedContextRect.isNull, !paddedContextRect.isEmpty else {
+            return nil
+        }
+        // CGImage.cropping uses top-left pixel coordinates; CGContext is bottom-left.
+        let cgCropRect = CGRect(
+            x: paddedContextRect.minX,
+            y: params.canvasBounds.height - paddedContextRect.maxY,
+            width: paddedContextRect.width,
+            height: paddedContextRect.height)
+        guard let cropped = snapshot.cropping(to: cgCropRect) else {
+            return nil
+        }
+        let translated = CIImage(cgImage: cropped)
+            .transformed(by: CGAffineTransform(translationX: paddedContextRect.minX, y: paddedContextRect.minY))
+        let clamped = translated.clampedToExtent()
         let filter: CIFilter?
-        switch effect {
+        switch params.effect {
         case .pixelate:
             let pixellate = CIFilter(name: "CIPixellate")
-            pixellate?.setValue(input, forKey: kCIInputImageKey)
-            pixellate?.setValue(max(intensity, 1), forKey: kCIInputScaleKey)
+            pixellate?.setValue(clamped, forKey: kCIInputImageKey)
+            pixellate?.setValue(max(params.intensity, 1), forKey: kCIInputScaleKey)
             filter = pixellate
         case .blur:
             let blur = CIFilter(name: "CIBoxBlur")
-            blur?.setValue(input, forKey: kCIInputImageKey)
-            blur?.setValue(max(intensity, 1), forKey: kCIInputRadiusKey)
+            blur?.setValue(clamped, forKey: kCIInputImageKey)
+            blur?.setValue(max(params.intensity, 1), forKey: kCIInputRadiusKey)
             filter = blur
         case .opaqueFill:
             return nil
         }
-        guard
-            let output = filter?.outputImage,
-            let rendered = ciContext.createCGImage(output, from: input.extent)
-        else {
+        guard let output = filter?.outputImage else {
             return nil
         }
-        return rendered
+        return ObjectDrawer.createCGImage(output, from: outputRect, forceSoftware: params.forceSoftware)
     }
 
     mutating func drawImage(_ image: ImageObject) {

@@ -212,6 +212,18 @@ private func makeModelWithStore(
             #expect(!PermissionChipText.text(for: status).isEmpty)
         }
     }
+
+    @Test @MainActor func errorRecoveryRoutesToMatchingSettingsPane() {
+        #expect(
+            SettingsViewModel.systemSettingsPane(forErrorID: OCError.Code.launchAtLoginFailed.rawValue)
+                == .loginItems)
+        #expect(
+            SettingsViewModel.systemSettingsPane(forErrorID: OCError.Code.scrollDriverUnavailable.rawValue)
+                == .accessibility)
+        #expect(
+            SettingsViewModel.systemSettingsPane(forErrorID: OCError.Code.capturePermissionDenied.rawValue)
+                == .screenRecording)
+    }
 }
 
 @Suite struct UISettingsCatalogTests {

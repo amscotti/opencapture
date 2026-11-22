@@ -43,11 +43,15 @@ public struct AudioMixPlan: Sendable {
         var inputs: [AudioMixPlan.Input] = []
         switch document.source.kind {
         case .bundle:
+            let offset = document.source.screenStartOutput
+            let outputSegments = segments.map {
+                StudioSegment(id: $0.id, sourceStart: $0.sourceStart + offset, sourceEnd: $0.sourceEnd + offset)
+            }
             for (index, name) in files.mic.enumerated() {
                 let start = index < files.micStarts.count ? files.micStarts[index] : 0
                 let end =
                     index + 1 < files.micStarts.count ? files.micStarts[index + 1] : Double.greatestFiniteMagnitude
-                let ranges = place(pieceStart: start, pieceEnd: end, pieceOffset: start, segments: segments)
+                let ranges = place(pieceStart: start, pieceEnd: end, pieceOffset: start, segments: outputSegments)
                 if !ranges.isEmpty {
                     inputs.append(
                         Input(url: revision.sourceURL(name: name), track: .mic, ranges: ranges))
@@ -56,7 +60,7 @@ public struct AudioMixPlan: Sendable {
             if let system = files.system {
                 let ranges = place(
                     pieceStart: files.systemStart, pieceEnd: Double.greatestFiniteMagnitude,
-                    pieceOffset: files.systemStart, segments: segments)
+                    pieceOffset: files.systemStart, segments: outputSegments)
                 if !ranges.isEmpty {
                     inputs.append(Input(url: revision.sourceURL(name: system), track: .system, ranges: ranges))
                 }
@@ -69,17 +73,31 @@ public struct AudioMixPlan: Sendable {
                     Input(url: revision.sourceURL(name: files.screen), track: .mixed, ranges: ranges))
             }
         }
-        let muteSpans = revision.journal.events.compactMap { event -> (Double, Double)? in
+        let rawMuteSpans = revision.journal.events.compactMap { event -> (Double, Double)? in
             guard event.kind == .micMute else {
                 return nil
             }
             return (event.outputTime, event.muteEnd ?? event.outputTime)
         }
+        let muteSpans = normalizeMuteSpans(rawMuteSpans)
         return AudioMixPlan(
             inputs: inputs,
             timelineDuration: StudioTimeMap.duration(segments: segments),
             mix: document.audio,
             muteSpans: muteSpans)
+    }
+
+    private static func normalizeMuteSpans(_ spans: [(start: Double, end: Double)]) -> [(start: Double, end: Double)] {
+        let sorted = spans.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
+        var merged: [(start: Double, end: Double)] = []
+        for span in sorted {
+            if let last = merged.last, span.start <= last.end {
+                merged[merged.count - 1].end = max(last.end, span.end)
+            } else {
+                merged.append(span)
+            }
+        }
+        return merged
     }
 
     /// Intersects one source piece [pieceStart, pieceEnd) with the
@@ -153,6 +171,7 @@ public enum AudioMixer {
     ) async throws {
         let channels = plan.mix.mono ? 1 : 2
         let (file, format) = try openMixWriter(outputURL: outputURL, channels: channels)
+        let readerPool = AudioReaderPool()
         var cursor = start
         let end = min(start + duration, plan.timelineDuration)
         while cursor < end {
@@ -164,7 +183,8 @@ public enum AudioMixer {
             guard frames > 0 else {
                 break
             }
-            let mixed = try await mixChunk(plan: plan, start: cursor, frames: frames)
+            let mixed = try await mixChunk(
+                plan: plan, start: cursor, frames: frames, readerPool: readerPool)
             try writeChunk(file: file, format: format, mixed: mixed, frames: frames, mono: plan.mix.mono)
             cursor += length
             progress?(min((cursor - start) / max(duration, 0.001), 1))
@@ -172,7 +192,10 @@ public enum AudioMixer {
     }
 
     /// Mixes one chunk to interleaved stereo float pairs.
-    static func mixChunk(plan: AudioMixPlan, start: Double, frames: Int) async throws -> [(Float, Float)] {
+    static func mixChunk(
+        plan: AudioMixPlan, start: Double, frames: Int, readerPool: AudioReaderPool? = nil
+    ) async throws -> [(Float, Float)] {
+        let pool = readerPool ?? AudioReaderPool()
         var mixed = Array(repeating: (Float(0), Float(0)), count: frames)
         for input in plan.inputs {
             let ranges = input.ranges.filter { range in
@@ -180,38 +203,99 @@ public enum AudioMixer {
                     && range.timelineStart + range.duration > start
             }
             for range in ranges {
-                try await accumulate(input: input, range: range, plan: plan, chunkStart: start, mixed: &mixed)
+                let window = MixAccumulateWindow(
+                    input: input, range: range, plan: plan, chunkStart: start)
+                try await accumulate(window, readerPool: pool, mixed: &mixed)
             }
         }
         return mixed
     }
 
+    private struct MixAccumulateWindow {
+        let input: AudioMixPlan.Input
+        let range: AudioRange
+        let plan: AudioMixPlan
+        let chunkStart: Double
+    }
+
     private static func accumulate(
-        input: AudioMixPlan.Input, range: AudioRange, plan: AudioMixPlan, chunkStart: Double,
-        mixed: inout [(Float, Float)]
+        _ window: MixAccumulateWindow, readerPool: AudioReaderPool, mixed: inout [(Float, Float)]
     ) async throws {
+        let input = window.input
+        let range = window.range
+        let plan = window.plan
+        let chunkStart = window.chunkStart
         let chunkEnd = chunkStart + Double(mixed.count) / sampleRate
         let from = max(range.timelineStart, chunkStart)
         let until = min(range.timelineStart + range.duration, chunkEnd)
         guard until > from else {
             return
         }
-        let fileOffset = range.sourceStart + (from - range.timelineStart)
-        let seconds = until - from
-        let samples = try await readPCM(url: input.url, at: fileOffset, seconds: seconds)
-        let baseFrame = Int(((from - chunkStart) * sampleRate).rounded())
-        for (index, sample) in samples.enumerated() {
-            let frame = baseFrame + index
-            guard frame >= 0, frame < mixed.count else {
-                continue
+        let rawOffset = range.sourceStart + (from - range.timelineStart)
+        let windowStart = rawOffset + range.pieceOffset
+        let windowEnd = windowStart + (until - from)
+
+        let windows: [(start: Double, end: Double)] =
+            input.track == .mic && !plan.muteSpans.isEmpty
+            ? unmutedWindows(from: windowStart, to: windowEnd, muteSpans: plan.muteSpans)
+            : [(windowStart, windowEnd)]
+
+        for sub in windows {
+            let skipped =
+                input.track == .mic
+                ? skippedMuteDuration(
+                    pieceStart: range.pieceOffset, upTo: sub.start, muteSpans: plan.muteSpans)
+                : 0.0
+            let fileOffset = max((sub.start - range.pieceOffset) - skipped, 0)
+            let seconds = sub.end - sub.start
+            let samples = try await readerPool.readPCM(url: input.url, at: fileOffset, seconds: seconds)
+            let timelineOffset = from + (sub.start - windowStart) - chunkStart
+            let baseFrame = Int((timelineOffset * sampleRate).rounded())
+            for (index, sample) in samples.enumerated() {
+                let frame = baseFrame + index
+                guard frame >= 0, frame < mixed.count else {
+                    continue
+                }
+                let sourceTime = sub.start + Double(index) / sampleRate
+                let gain = Float(
+                    StudioAudioGains.gain(
+                        track: input.track, sourceTime: sourceTime, mix: plan.mix,
+                        micMutedAtSourceTime: { time in isMuted(time, spans: plan.muteSpans) }))
+                mixed[frame].0 += sample.0 * gain
+                mixed[frame].1 += sample.1 * gain
             }
-            let sourceTime = fileOffset + range.pieceOffset + Double(index) / sampleRate
-            let gain = Float(
-                StudioAudioGains.gain(
-                    track: input.track, sourceTime: sourceTime, mix: plan.mix,
-                    micMutedAtSourceTime: { time in isMuted(time, spans: plan.muteSpans) }))
-            mixed[frame].0 += sample.0 * gain
-            mixed[frame].1 += sample.1 * gain
+        }
+    }
+
+    private static func unmutedWindows(
+        from start: Double, to end: Double, muteSpans: [(start: Double, end: Double)]
+    ) -> [(start: Double, end: Double)] {
+        var windows = [(start: start, end: end)]
+        for span in muteSpans {
+            windows = windows.flatMap { window in
+                guard window.end > span.start, window.start < span.end else {
+                    return [window]
+                }
+                var split: [(start: Double, end: Double)] = []
+                if window.start < span.start {
+                    split.append((window.start, min(span.start, window.end)))
+                }
+                if window.end > span.end {
+                    split.append((max(span.end, window.start), window.end))
+                }
+                return split
+            }
+        }
+        return windows
+    }
+
+    private static func skippedMuteDuration(
+        pieceStart: Double, upTo outputTime: Double, muteSpans: [(start: Double, end: Double)]
+    ) -> Double {
+        muteSpans.reduce(0.0) { total, span in
+            let clampedStart = max(span.start, pieceStart)
+            let clampedEnd = min(span.end, outputTime)
+            return total + max(clampedEnd - clampedStart, 0)
         }
     }
 
@@ -266,92 +350,5 @@ public enum AudioMixer {
 
     public static func isMuted(_ time: Double, spans: [(start: Double, end: Double)]) -> Bool {
         spans.contains { time >= $0.start && time < $0.end }
-    }
-
-    /// Reads interleaved stereo float samples from `url` at a file
-    /// offset. Mono sources duplicate to both channels; layouts past
-    /// stereo keep their first two channels.
-    static func readPCM(url: URL, at offset: Double, seconds: Double) async throws
-        -> [(Float, Float)]
-    {
-        let asset = AVURLAsset(url: url)
-        let tracks = try await asset.loadTracks(withMediaType: .audio)
-        guard let audio = tracks.first else {
-            return []
-        }
-        let reader = try AVAssetReader(asset: asset)
-        reader.timeRange = CMTimeRange(
-            start: CMTime(seconds: max(offset, 0), preferredTimescale: 600),
-            duration: CMTime(seconds: max(seconds, 0), preferredTimescale: 600))
-        let output = AVAssetReaderTrackOutput(
-            track: audio,
-            outputSettings: [
-                AVFormatIDKey: kAudioFormatLinearPCM,
-                AVSampleRateKey: sampleRate,
-                AVLinearPCMBitDepthKey: 32,
-                AVLinearPCMIsFloatKey: true,
-                AVLinearPCMIsNonInterleaved: false,
-            ])
-        guard reader.canAdd(output) else {
-            throw OCError(code: .studioExportFailed, details: ["stage": "audio-reader"])
-        }
-        reader.add(output)
-        guard reader.startReading() else {
-            throw OCError(code: .studioExportFailed, details: ["stage": "audio-start"])
-        }
-        return drainSamples(output: output, want: Int((seconds * sampleRate).rounded()))
-    }
-
-    /// Drains decoded float samples from the reader output.
-    private static func drainSamples(output: AVAssetReaderTrackOutput, want: Int) -> [(Float, Float)] {
-        var samples: [(Float, Float)] = []
-        while samples.count < want, let buffer = output.copyNextSampleBuffer() {
-            appendBuffer(buffer, want: want, samples: &samples)
-        }
-        return samples
-    }
-
-    /// Appends one decoded buffer as stereo pairs (mono duplicates,
-    /// wider layouts keep their first two channels).
-    private static func appendBuffer(
-        _ buffer: CMSampleBuffer, want: Int, samples: inout [(Float, Float)]
-    ) {
-        guard let block = CMSampleBufferGetDataBuffer(buffer) else {
-            return
-        }
-        var length = 0
-        var pointer: UnsafeMutablePointer<Int8>?
-        guard
-            CMBlockBufferGetDataPointer(
-                block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &pointer)
-                == noErr,
-            let bytes = pointer
-        else {
-            return
-        }
-        let format = CMSampleBufferGetFormatDescription(buffer)
-        let stream = format.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0) }
-        let channels = Int(stream?.pointee.mChannelsPerFrame ?? 2)
-        let floats = bytes.withMemoryRebound(to: Float.self, capacity: length / 4) { base in
-            Array(UnsafeBufferPointer(start: base, count: length / 4))
-        }
-        appendFloats(floats, channels: channels, want: want, samples: &samples)
-    }
-
-    private static func appendFloats(
-        _ floats: [Float], channels: Int, want: Int, samples: inout [(Float, Float)]
-    ) {
-        var index = 0
-        if channels == 1 {
-            while index < floats.count, samples.count < want {
-                samples.append((floats[index], floats[index]))
-                index += 1
-            }
-            return
-        }
-        while index + 1 < floats.count, samples.count < want {
-            samples.append((floats[index], floats[index + 1]))
-            index += channels
-        }
     }
 }

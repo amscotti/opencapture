@@ -87,9 +87,17 @@ final class CanvasObjectElement: NSAccessibilityElement {
 final class EditorCanvasNSView: NSView, NSUserInterfaceValidations {
     var image: CGImage? {
         didSet {
+            guard image !== oldValue else {
+                return
+            }
+            cachedNSImage = image.map {
+                NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height))
+            }
             needsDisplay = true
         }
     }
+
+    private var cachedNSImage: NSImage?
 
     var geometryProvider: () -> CanvasGeometry?
     var onPress: (CanvasPointerEvent) -> Void
@@ -192,37 +200,33 @@ final class EditorCanvasNSView: NSView, NSUserInterfaceValidations {
         addCursorRect(bounds, cursor: cursorProvider())
     }
 
+    private static let checkerPatternColor: NSColor = {
+        let cell = CGFloat(OCDesignTokens.Editor.checkerCell)
+        let tile = NSImage(size: NSSize(width: cell * 2, height: cell * 2), flipped: true) { _ in
+            NSColor.white.setFill()
+            NSRect(x: 0, y: 0, width: cell * 2, height: cell * 2).fill()
+            NSColor(calibratedRed: 0.788, green: 0.8, blue: 0.82, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: cell, height: cell).fill()
+            NSRect(x: cell, y: cell, width: cell, height: cell).fill()
+            return true
+        }
+        return NSColor(patternImage: tile)
+    }()
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         drawChecker(in: dirtyRect)
-        if let image {
+        if let cachedNSImage {
             NSGraphicsContext.current?.imageInterpolation = .high
             let rect = CGRect(origin: .zero, size: bounds.size)
-            NSImage(cgImage: image, size: rect.size).draw(in: rect)
+            cachedNSImage.draw(in: rect)
         }
     }
 
     private func drawChecker(in rect: NSRect) {
-        // Matches OCDesignTokens.Editor checker tokens (#FFFFFF /
-        // #C9CCD1, 12pt cells) in calibrated RGB for AppKit drawing.
-        let cell = OCDesignTokens.Editor.checkerCell
-        NSColor.white.setFill()
+        NSGraphicsContext.current?.patternPhase = .zero
+        Self.checkerPatternColor.setFill()
         rect.fill()
-        NSColor(calibratedRed: 0.788, green: 0.8, blue: 0.82, alpha: 1).setFill()
-        var row = Int(rect.minY / cell)
-        while Double(row) * cell < rect.maxY {
-            var column = Int(rect.minX / cell)
-            while Double(column) * cell < rect.maxX {
-                if (row + column) % 2 == 0 {
-                    CGRect(
-                        x: Double(column) * cell, y: Double(row) * cell,
-                        width: cell, height: cell
-                    ).fill()
-                }
-                column += 1
-            }
-            row += 1
-        }
     }
 
     private func canvasPoint(for event: NSEvent) -> CGPoint? {

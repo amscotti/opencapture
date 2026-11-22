@@ -15,12 +15,12 @@
         func request(_ kind: PermissionKind) async -> PermissionStatus { .granted }
     }
 
-    private struct WorkflowDisplayProvider: DisplayProvider {
+    struct WorkflowDisplayProvider: DisplayProvider {
         let snapshot: DisplaySnapshot
         func currentSnapshots() -> [DisplaySnapshot] { [snapshot] }
     }
 
-    private struct WorkflowCaptureGateway: SCKGateway {
+    struct WorkflowCaptureGateway: SCKGateway {
         let display: ShareableDisplay
         let image: CGImage
         func shareableContent() async throws -> ShareableContentSnapshot {
@@ -168,7 +168,8 @@
         }
 
         static func wait(until predicate: () -> Bool) async -> Bool {
-            for _ in 0..<150 {
+            // Up to 10s so cold Media/CIContext work passes even under coverage instrumentation.
+            for _ in 0..<500 {
                 if predicate() { return true }
                 try? await Task.sleep(for: .milliseconds(20))
             }

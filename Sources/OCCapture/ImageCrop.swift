@@ -31,7 +31,7 @@ public enum ImageCrop {
             return nil
         }
         context.interpolationQuality = .high
-        context.draw(image, in: CGRect(origin: .zero, size: size))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return context.makeImage()
     }
 

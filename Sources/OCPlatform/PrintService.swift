@@ -112,10 +112,12 @@ public enum PrintService {
 final class PrintImageView: NSView {
     private let image: CGImage
     private let pages: [PrintPage]
+    private let spec: PrintPageSpec
 
     init(image: CGImage, pages: [PrintPage], spec: PrintPageSpec) {
         self.image = image
         self.pages = pages
+        self.spec = spec
         super.init(frame: CGRect(x: 0, y: 0, width: spec.pageWidthPoints, height: spec.pageHeightPoints))
     }
 
@@ -134,6 +136,15 @@ final class PrintImageView: NSView {
         bounds
     }
 
+    /// Top-aligns `page.destRect` inside the unflipped page view.
+    static func drawnRect(for page: PrintPage, spec: PrintPageSpec) -> CGRect {
+        CGRect(
+            x: page.destRect.origin.x,
+            y: spec.pageHeightPoints - spec.marginPoints - page.destRect.height,
+            width: page.destRect.width,
+            height: page.destRect.height)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         let pageIndex = max(0, min(NSPrintOperation.current?.currentPage ?? 1, pages.count) - 1)
@@ -144,8 +155,9 @@ final class PrintImageView: NSView {
         NSColor.white.setFill()
         bounds.fill()
         NSGraphicsContext.current?.imageInterpolation = .high
-        NSImage(cgImage: tile, size: page.destRect.size)
-            .draw(in: page.destRect, from: .zero, operation: .sourceOver, fraction: 1)
+        let targetRect = Self.drawnRect(for: page, spec: spec)
+        NSImage(cgImage: tile, size: targetRect.size)
+            .draw(in: targetRect, from: .zero, operation: .sourceOver, fraction: 1)
     }
 }
 

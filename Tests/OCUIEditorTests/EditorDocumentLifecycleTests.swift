@@ -112,7 +112,9 @@ struct EditorDocumentLifecycleTests {
         let window = try #require(controller.windows.values.first)
         defer { window.window.orderOut(nil) }
         window.model.addShape(kind: .rectangle, rect: CGRect(x: 10, y: 10, width: 20, height: 20))
-        try await Task.sleep(for: .milliseconds(2300))
+        try await wait(timeoutMilliseconds: 6000) {
+            (try? ProjectStore.open(url: snapshot).document.objects.count) == 1
+        }
         let names = try FileManager.default.contentsOfDirectory(atPath: recovery.path)
         #expect(names == ["original.ocproj"], "ANN-18: recovery must not fork a second snapshot on each crash")
         #expect(try ProjectStore.open(url: snapshot).document.objects.count == 1)
@@ -122,8 +124,9 @@ struct EditorDocumentLifecycleTests {
         #expect(!FileManager.default.fileExists(atPath: snapshot.path))
     }
 
-    private func wait(until predicate: () -> Bool) async throws {
-        for _ in 0..<100 {
+    private func wait(timeoutMilliseconds: Int = 1000, until predicate: () -> Bool) async throws {
+        let iterations = max(timeoutMilliseconds / 10, 1)
+        for _ in 0..<iterations {
             if predicate() {
                 return
             }

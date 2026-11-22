@@ -97,7 +97,12 @@ public enum StudioTimeMap {
     }
 
     public static func trim(
-        _ segments: [StudioSegment], id: UUID, edge: TrimEdge, to time: Double
+        _ segments: [StudioSegment],
+        id: UUID,
+        edge: TrimEdge,
+        to time: Double,
+        minDuration: Double = 0,
+        maxDuration: Double = Double.greatestFiniteMagnitude
     ) -> [StudioSegment]? {
         let list = normalized(segments)
         guard let index = list.firstIndex(where: { $0.id == id }) else {
@@ -105,13 +110,15 @@ public enum StudioTimeMap {
         }
         var result = list
         var segment = result[index]
+        let minimum = min(max(minDuration, 0), segment.duration)
         switch edge {
         case .start:
             let floor = index > 0 ? result[index - 1].sourceEnd : 0
-            segment.sourceStart = min(max(time, floor), segment.sourceEnd)
+            segment.sourceStart = min(max(time, floor), segment.sourceEnd - minimum)
         case .end:
-            let ceiling = index + 1 < result.count ? result[index + 1].sourceStart : Double.greatestFiniteMagnitude
-            segment.sourceEnd = max(min(time, ceiling), segment.sourceStart)
+            let neighbor = index + 1 < result.count ? result[index + 1].sourceStart : maxDuration
+            let ceiling = max(min(neighbor, maxDuration), segment.sourceStart + minimum)
+            segment.sourceEnd = max(min(time, ceiling), segment.sourceStart + minimum)
         }
         result[index] = segment
         return normalized(result)

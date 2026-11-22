@@ -87,11 +87,16 @@ public final class StudioDocumentModel {
     public var onPresentExport: ((StudioExportModel) -> Void)?
 
     var playbackTimer: Timer?
+    var playGeneration = 0
     var previewTask: Task<Void, Never>?
     /// Cancelled on pause/close so a slow clip render cannot start
     /// audio after the transport shows paused.
     var audioPreviewTask: Task<Void, Never>?
     var audioPlayer: AVPlayer?
+    var activeAudioClipURL: URL?
+    var cachedSmoothedStrength: Double = -1
+    var cachedSmoothedCount: Int = -1
+    var cachedSmoothedJournal: EventJournal?
     var savedDocument: StudioProjectDocument
 
     /// Renders a 30s mixed-audio clip from `time` (host-injected).
@@ -273,8 +278,11 @@ public final class StudioDocumentModel {
 
     public func trimSegment(id: UUID, edge: StudioTimeMap.TrimEdge, to time: Double, coalesceKey: String) {
         let snapped = StudioTimeMap.quantize(time, frameRate: document.source.frameRate)
+        let maxDuration = document.source.duration > 0 ? document.source.duration : Double.greatestFiniteMagnitude
         guard
-            let next = StudioTimeMap.trim(document.segments, id: id, edge: edge, to: snapped),
+            let next = StudioTimeMap.trim(
+                document.segments, id: id, edge: edge, to: snapped,
+                minDuration: frameInterval, maxDuration: maxDuration),
             next != document.segments
         else {
             return

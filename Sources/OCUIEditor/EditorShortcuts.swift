@@ -81,14 +81,17 @@ public struct EscapeState: Sendable, Equatable {
     public var gestureActive: Bool
     public var editingTextID: UUID?
     public var tool: EditorToolID
+    public var cropActive: Bool
 
     public init(
-        isComposing: Bool = false, gestureActive: Bool = false, editingTextID: UUID? = nil, tool: EditorToolID = .select
+        isComposing: Bool = false, gestureActive: Bool = false, editingTextID: UUID? = nil,
+        tool: EditorToolID = .select, cropActive: Bool = false
     ) {
         self.isComposing = isComposing
         self.gestureActive = gestureActive
         self.editingTextID = editingTextID
         self.tool = tool
+        self.cropActive = cropActive
     }
 
     /// The innermost layer Esc should cancel from this state.
@@ -102,7 +105,7 @@ public struct EscapeState: Sendable, Equatable {
         if editingTextID != nil {
             return .inlineTextEditing
         }
-        if tool != .select {
+        if tool != .select || cropActive {
             return .activeTool
         }
         return .windowClose

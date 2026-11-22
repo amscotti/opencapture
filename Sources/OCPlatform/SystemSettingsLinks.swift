@@ -12,6 +12,7 @@ public enum SystemSettingsPane: Sendable, Equatable {
     case accessibility
     case privacyRoot
     case keyboardShortcuts
+    case loginItems
 
     /// Ordered deep-link attempts, most specific first.
     public var candidateURLs: [URL] {
@@ -19,6 +20,11 @@ public enum SystemSettingsPane: Sendable, Equatable {
         case .keyboardShortcuts:
             return [
                 "x-apple.systempreferences:com.apple.Keyboard-Settings.extension",
+                "x-apple.systempreferences:",
+            ].compactMap(URL.init(string:))
+        case .loginItems:
+            return [
+                "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
                 "x-apple.systempreferences:",
             ].compactMap(URL.init(string:))
         default:
@@ -36,7 +42,7 @@ public enum SystemSettingsPane: Sendable, Equatable {
                 anchors = ["Privacy_Accessibility", "Privacy"]
             case .privacyRoot:
                 anchors = ["Privacy"]
-            case .keyboardShortcuts:
+            case .keyboardShortcuts, .loginItems:
                 anchors = []
             }
             return anchors.compactMap { anchor in

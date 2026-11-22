@@ -4,10 +4,10 @@
 # process crash from a missing GUI/session prerequisite.
 set -eu
 
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 RESULT_DIR="$ROOT/build/ui-smoke"
+rm -rf "$RESULT_DIR"
 mkdir -p "$RESULT_DIR"
-rm -f "$RESULT_DIR/result.json"
 
 mise run build-app
 APP_PATH="$(cat "$ROOT/build/app-path.txt")"

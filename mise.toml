@@ -1,4 +1,4 @@
-# OpenCapture — pinned external tools (plan §1.4).
+# OpenCapture — pinned external tools.
 # swift-format is NOT pinned here: it ships with the selected Xcode toolchain (via `xcrun swift-format`).
 [tools]
 "aqua:yonaskolb/XcodeGen" = "2.46.0"
@@ -31,7 +31,7 @@ run = """
 set -euo pipefail
 swift build -Xswiftc -warnings-as-errors
 xcodebuild -project OpenCapture.xcodeproj -scheme OpenCapture -configuration Debug \\
-  -destination 'platform=macOS' -derivedDataPath build/DerivedData \\
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData \\
   CODE_SIGNING_ALLOWED=NO build 2>&1 | xcbeautify
 """
 
@@ -51,7 +51,7 @@ echo "launched: $APP_PATH"
 
 [tasks.format]
 description = "Apply Apple swift-format to all Swift sources"
-run = "xcrun swift-format format --in-place --recursive App Sources Tests Tools/Benchmark Package.swift"
+run = "xcrun swift-format format --in-place --recursive App Sources Tests Tools/Benchmark Tools/generate-app-icon.swift Package.swift"
 
 [tasks.lint]
 description = "SwiftLint plus swift-format lint --strict (non-overlapping rules)"
@@ -59,13 +59,13 @@ run = """
 set -euo pipefail
 status=0
 swiftlint lint --strict || status=$?
-xcrun swift-format lint --strict --recursive App Sources Tests Tools/Benchmark Package.swift || status=$?
+xcrun swift-format lint --strict --recursive App Sources Tests Tools/Benchmark Tools/generate-app-icon.swift Package.swift || status=$?
 exit "$status"
 """
 
 [tasks.test]
 description = "T1 fast unit tests (deterministic, CI-safe)"
-run = "swift test -Xswiftc -warnings-as-errors --filter 'OCCoreTests|OCPlatformTests|OCDesignTests|OCHotkeysTests|OCSettingsTests|OCUISettingsTests|OCBackgroundTests|OCCaptureTests|OCScrollTests|OCExportTests|OCUIOverlayTests|OCTextTests|OCAnnotationTests|OCUIEditorTests|OCHistoryTests|OCUIHistoryTests|OCRecordingTests|OCUIRecordingTests|OCStudioTests|OCUIStudioTests'"
+run = "swift test -Xswiftc -warnings-as-errors --skip 'ArchitectureTests|GoldenTests'"
 
 [tasks.test-architecture]
 description = "T3 architecture tests (import graph, no-network, no milestone refs)"
@@ -115,10 +115,10 @@ description = "T4 crash test: SIGKILL mid-recording, verify next-launch reconcil
 run = "sh Tools/test-crash-recovery.sh"
 
 [tasks.benchmark]
-description = "Repeatable local benchmarks with machine-readable results"
+description = "Repeatable local release benchmarks with machine-readable results"
 run = """
 set -euo pipefail
-swift run -Xswiftc -warnings-as-errors capture-benchmark "$@"
+swift run -c release -Xswiftc -warnings-as-errors capture-benchmark "$@"
 """
 
 [tasks.release-build]

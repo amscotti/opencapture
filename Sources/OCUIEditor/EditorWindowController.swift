@@ -5,72 +5,6 @@ import OCCore
 import OCDesign
 import SwiftUI
 
-/// Editor window: owns an UndoManager for the model's bridged stack and
-/// routes Esc through the editor layering (gesture → text editing →
-/// tool → close). A focused text view keeps Esc for composition.
-final class EditorWindow: NSWindow {
-    weak var editorModel: EditorModel?
-    var onEscapeClose: (() -> Void)?
-
-    private let editorUndoManager = UndoManager()
-
-    override var undoManager: UndoManager? {
-        editorUndoManager
-    }
-
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53,  // Esc
-            !(firstResponder is NSText),
-            let model = editorModel
-        {
-            if model.performEscapeAction(cancelGesture: { [weak self] in
-                self?.cancelGestureCallback?()
-            }) {
-                return
-            }
-            onEscapeClose?()
-            return
-        }
-        super.keyDown(with: event)
-    }
-
-    /// Wired to the canvas controller's cancelGesture.
-    var cancelGestureCallback: (() -> Void)?
-
-    /// File-menu Save (⌘S): the main menu reaches the key editor
-    /// window through the responder chain. Selector names are pinned
-    /// by the responder test; App references them as strings.
-    /// Shared with the Studio window under one menu item.
-    @IBAction func saveProjectDocument(_ sender: Any?) {
-        _ = sender
-        editorModel?.exits.onSaveProject()
-    }
-
-    /// Kept for the pinned selector contract; forwards to the
-    /// shared Save action.
-    @IBAction func saveEditorProject(_ sender: Any?) {
-        saveProjectDocument(sender)
-    }
-
-    /// File-menu Export Image (⇧⌘S). Same routing as Save.
-    @IBAction func exportEditorImage(_ sender: Any?) {
-        _ = sender
-        editorModel?.exits.onExportImage()
-    }
-
-    /// File-menu Pin to Screen. Same routing as Save.
-    @IBAction func pinEditorImage(_ sender: Any?) {
-        _ = sender
-        editorModel?.exits.onPinRequest?()
-    }
-
-    /// File-menu Print (⌘P). Same routing as Save.
-    @IBAction func printEditorImage(_ sender: Any?) {
-        _ = sender
-        editorModel?.exits.onPrint?()
-    }
-}
-
 /// One editor window: hosts the root view, tracks title/dirty state,
 /// confirms close on unsaved edits, floats on request, watches for
 /// external file changes, and writes crash-recovery snapshots.
@@ -84,7 +18,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     var onReloadRequested: (() -> Void)?
 
     private var trackingActive = false
-    private var snapshotWork: DispatchWorkItem?
+    private var snapshotTask: Task<Void, Never>?
+    private var snapshotGeneration: UInt64 = 0
     private var lastKnownModification: Date?
     private var lastKnownSize: UInt64?
     private let recoveryURL: URL?
@@ -272,30 +207,66 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         guard recoveryURL != nil, model.isDirty else {
             return
         }
-        snapshotWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.writeSnapshot()
+        snapshotTask?.cancel()
+        snapshotGeneration &+= 1
+        let generation = snapshotGeneration
+        snapshotTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, !Task.isCancelled, self.snapshotGeneration == generation else {
+                return
+            }
+            await self.writeSnapshot(generation: generation)
         }
-        snapshotWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
-    private func writeSnapshot() {
-        guard let recoveryURL, model.isDirty else {
+    private func writeSnapshot(generation: UInt64) async {
+        guard let recoveryURL, model.isDirty, snapshotGeneration == generation else {
             return
         }
-        try? FileManager.default.createDirectory(
-            at: recoveryURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // Best effort: a failed snapshot never interrupts editing.
-        _ = try? ProjectStore.save(model.project, to: recoveryURL, appVersion: SnapshotVersion.current)
+        let project = model.project
+        let version = SnapshotVersion.current
+        await RecoverySnapshotStore.shared.save(
+            project: project, to: recoveryURL, appVersion: version, generation: generation)
     }
 
     private func deleteSnapshot() {
-        snapshotWork?.cancel()
+        snapshotGeneration &+= 1
+        let generation = snapshotGeneration
+        snapshotTask?.cancel()
+        snapshotTask = nil
         guard let recoveryURL else {
             return
         }
         try? FileManager.default.removeItem(at: recoveryURL)
+        Task {
+            await RecoverySnapshotStore.shared.invalidate(url: recoveryURL, through: generation)
+        }
+    }
+}
+
+/// Serializes off-MainActor recovery writes and cancellations so encoding/IO
+/// never blocks typing/drags and a late write never resurrects a deleted file.
+private actor RecoverySnapshotStore {
+    static let shared = RecoverySnapshotStore()
+    private var invalidatedGeneration: [String: UInt64] = [:]
+
+    func save(project: LoadedProject, to url: URL, appVersion: String, generation: UInt64) {
+        let key = url.standardizedFileURL.path
+        if let invalidated = invalidatedGeneration[key], generation <= invalidated {
+            return
+        }
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        _ = try? ProjectStore.save(project, to: url, appVersion: appVersion)
+        if let invalidated = invalidatedGeneration[key], generation <= invalidated {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    func invalidate(url: URL, through generation: UInt64) {
+        let key = url.standardizedFileURL.path
+        invalidatedGeneration[key] = max(invalidatedGeneration[key] ?? 0, generation)
+        try? FileManager.default.removeItem(at: url)
     }
 }
 

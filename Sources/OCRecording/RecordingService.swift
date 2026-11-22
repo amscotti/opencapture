@@ -78,6 +78,7 @@ public actor RecordingService {
     var unexpectedStopReason: String?
     var tasks: [Task<Void, Never>] = []
     var failureRecovery: Task<Void, Never>?
+    var countdownSleepTask: Task<Void, Error>?
     var pendingWriterFinishes: [Task<Void, Never>] = []
     /// True once live sources have run: they are one-shot, so a second
     /// `start()` on the same service throws instead of recording
@@ -152,6 +153,9 @@ public actor RecordingService {
             callbacks.onPhase?(machine.phase)
             prepareQueues()
             try await startSources()
+            if screenFramesWritten == 0, !systemFramesWritten, micSegments.isEmpty, !cameraFramesWritten {
+                timebase = RecordingTimebase(startHostTime: RecordingClock.now())
+            }
         } catch {
             await discardWork()
             machine.resetToIdle()
@@ -167,7 +171,17 @@ public actor RecordingService {
         var remaining: Int? = countdownSeconds
         callbacks.onCountdownTick?(countdownSeconds)
         while let current = remaining {
-            try await Task.sleep(for: .seconds(1))
+            let sleepTask = Task<Void, Error> {
+                try await Task.sleep(for: .seconds(1))
+            }
+            countdownSleepTask = sleepTask
+            do {
+                try await sleepTask.value
+            } catch is CancellationError {
+                countdownSleepTask = nil
+                throw OCError(code: .recordingCancelled, details: ["stage": "countdown"])
+            }
+            countdownSleepTask = nil
             guard machine.phase == .countdown(remainingSeconds: current) else {
                 throw OCError(code: .recordingCancelled, details: ["stage": "countdown"])
             }
@@ -279,6 +293,8 @@ public actor RecordingService {
     /// never reaches final destinations or history.
     public func discard() async {
         guard machine.phase != .finalizing else { return }
+        countdownSleepTask?.cancel()
+        countdownSleepTask = nil
         await failureRecovery?.value
         guard machine.phase != .finalizing else { return }
         machine.resetToIdle()

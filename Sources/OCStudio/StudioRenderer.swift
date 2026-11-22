@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreMedia
 import CoreVideo
 import Foundation
+import OCBackground
 import OCCore
 import OCExport
 import OCRecording
@@ -69,10 +70,10 @@ public enum StudioRenderer {
         guard duration > 0, document.source.width > 0, document.source.height > 0 else {
             throw OCError(code: .studioRenderFailed, details: ["reason": "empty-timeline"])
         }
-        let canvas = StudioExportSizing.canvasSize(
-            preset: preset, sourceWidth: document.source.width, sourceHeight: document.source.height)
+        let rawCanvas = Self.expectedCanvasSize(document: document, preset: preset)
+        let canvas = VideoCapability.normalize(width: rawCanvas.0, height: rawCanvas.1)
         let verdict = await VideoCapability.validate(
-            width: canvas.0, height: canvas.1, frameRate: preset.frameRate, codec: preset.codec)
+            width: canvas.width, height: canvas.height, frameRate: preset.frameRate, codec: preset.codec)
         guard verdict.supported else {
             throw OCError(
                 code: .recordingUnsupportedConfig,
@@ -97,6 +98,24 @@ public enum StudioRenderer {
             try swapIntoPlace(assembled, at: outputURL)
             progress?(1)
         }
+    }
+
+    /// Computes the output canvas dimensions including any background
+    /// padding before encoder capability validation.
+    private static func expectedCanvasSize(
+        document: StudioProjectDocument, preset: StudioExportPreset
+    ) -> (Int, Int) {
+        if case .none = preset.fit, let style = document.background.style {
+            let layout = BackgroundLayoutSolver.layout(
+                contentSize: CGSize(width: document.source.width, height: document.source.height),
+                style: style)
+            return (
+                max(Int(layout.canvasSize.width.rounded(.up)), 1),
+                max(Int(layout.canvasSize.height.rounded(.up)), 1)
+            )
+        }
+        return StudioExportSizing.canvasSize(
+            preset: preset, sourceWidth: document.source.width, sourceHeight: document.source.height)
     }
 
     /// Atomically swaps the assembled file into place: a failed,

@@ -99,7 +99,9 @@ public struct ScrollStitcher: Sendable {
         }
         let canvasWidth = axis == .vertical ? cross : length
         let canvasHeight = axis == .vertical ? length : cross
-        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let firstSpace = strips.first?.image.colorSpace
+        let rgbSpace = firstSpace?.model == .rgb ? firstSpace : nil
+        let space = rgbSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         guard
             let context = CGContext(
                 data: nil, width: canvasWidth, height: canvasHeight,

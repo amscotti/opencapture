@@ -23,6 +23,16 @@ public enum CameraBubbleLayout {
     /// fullscreen camera never touches the frame edge.
     public static let fullscreenMargin: Double = 0.02
 
+    /// Default bubble aspect ratio for the selected shape.
+    public static func aspectRatio(for shape: CameraBubbleShape) -> Double {
+        switch shape {
+        case .rectangle:
+            return 16.0 / 9.0
+        case .circle, .square:
+            return 1.0
+        }
+    }
+
     /// Resolves a corner placement to a normalized output rect,
     /// preserving the camera aspect inside the budgeted width.
     public static func rect(
@@ -37,17 +47,17 @@ public enum CameraBubbleLayout {
         let outputAspect = Double(outputWidth) / Double(max(outputHeight, 1))
         // Height fraction follows from the camera aspect: the
         // bubble is `width` wide in output units.
-        let height = width * outputAspect / aspect
+        let height = min(width * outputAspect / aspect, 1 - 2 * marginFraction)
         let margin = marginFraction
         let originX: Double =
             switch position {
             case .topLeft, .bottomLeft: margin
-            case .topRight, .bottomRight: 1 - margin - width
+            case .topRight, .bottomRight: max(1 - margin - width, margin)
             }
         let originY: Double =
             switch position {
             case .topLeft, .topRight: margin
-            case .bottomLeft, .bottomRight: 1 - margin - height
+            case .bottomLeft, .bottomRight: max(1 - margin - height, margin)
             }
         return NormalizedRect(x: originX, y: originY, width: width, height: max(height, 0.01))
     }

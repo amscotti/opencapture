@@ -31,12 +31,18 @@ public struct ResizeSheetView: View {
             HStack {
                 Text(EditorStrings.resizeWidth)
                 TextField(EditorStrings.resizeWidth, text: $widthText)
-                    .onChange(of: widthText) { _, _ in lastEditedField = .width }
+                    .onChange(of: widthText) { _, newValue in
+                        lastEditedField = .width
+                        syncHeight(fromWidth: newValue)
+                    }
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 100)
                 Text(EditorStrings.resizeHeight)
                 TextField(EditorStrings.resizeHeight, text: $heightText)
-                    .onChange(of: heightText) { _, _ in lastEditedField = .height }
+                    .onChange(of: heightText) { _, newValue in
+                        lastEditedField = .height
+                        syncWidth(fromHeight: newValue)
+                    }
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 100)
             }
@@ -45,6 +51,7 @@ public struct ResizeSheetView: View {
                 .foregroundStyle(.secondary)
             Button(EditorStrings.resizeHalf) {
                 let size = model.document.baseSize
+                lastEditedField = .width
                 widthText = String(Int((size.width / 2).rounded()))
                 heightText = String(Int((size.height / 2).rounded()))
             }
@@ -89,6 +96,26 @@ public struct ResizeSheetView: View {
             ? Double(height) / base.height : Double(width) / base.width
         return CGSize(
             width: (base.width * factor).rounded(), height: (base.height * factor).rounded())
+    }
+
+    private func syncHeight(fromWidth text: String) {
+        guard let width = Int(text), width >= 1 else { return }
+        let base = model.document.baseSize
+        guard base.width >= 1, base.height >= 1 else { return }
+        let synced = String(Int((base.height * Double(width) / base.width).rounded()))
+        if heightText != synced, lastEditedField == .width {
+            heightText = synced
+        }
+    }
+
+    private func syncWidth(fromHeight text: String) {
+        guard let height = Int(text), height >= 1 else { return }
+        let base = model.document.baseSize
+        guard base.width >= 1, base.height >= 1 else { return }
+        let synced = String(Int((base.width * Double(height) / base.height).rounded()))
+        if widthText != synced, lastEditedField == .height {
+            widthText = synced
+        }
     }
 
     private func apply() {

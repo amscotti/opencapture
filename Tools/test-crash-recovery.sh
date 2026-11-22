@@ -4,7 +4,7 @@
 # before capture starts is a failure.
 set -eu
 
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 CRASH_DIR="$ROOT/build/crash"
 rm -rf "$CRASH_DIR"
 mkdir -p "$CRASH_DIR/record"

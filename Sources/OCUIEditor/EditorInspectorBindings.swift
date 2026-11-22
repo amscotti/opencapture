@@ -17,11 +17,15 @@ struct EditorInspectorBindings {
             },
             set: { value in
                 guard let resolved = NSColor(value).usingColorSpace(.sRGB) else { return }
-                model.applyStyleChange(
-                    .color(
-                        AnnotationColor(
-                            red: resolved.redComponent, green: resolved.greenComponent,
-                            blue: resolved.blueComponent, alpha: resolved.alphaComponent)))
+                let coalesce = model.prepareColorCoalescing(key: "style-color")
+                model.applyStyleChanges(
+                    [
+                        .color(
+                            AnnotationColor(
+                                red: resolved.redComponent, green: resolved.greenComponent,
+                                blue: resolved.blueComponent, alpha: resolved.alphaComponent))
+                    ],
+                    explicitCoalesceKey: coalesce)
             })
     }
 

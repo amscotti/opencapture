@@ -13,7 +13,7 @@ public struct StudioMainView: View {
     }
 
     /// Host callbacks (wired by the window controller).
-    public var onSave: (() -> Void)?
+    public var onSave: (() -> Bool)?
     public var onClose: (() -> Void)?
 
     public var body: some View {
@@ -40,8 +40,9 @@ public struct StudioMainView: View {
             titleVisibility: .visible
         ) {
             Button(StudioStrings.save) {
-                onSave?()
-                onClose?()
+                if onSave?() == true {
+                    onClose?()
+                }
             }
             Button(StudioStrings.closeWithoutSaving, role: .destructive) {
                 onClose?()
@@ -56,7 +57,7 @@ public struct StudioMainView: View {
 
     private var toolbar: some View {
         HStack(spacing: OCDesignTokens.Geometry.paddingS) {
-            Button(StudioStrings.save) { onSave?() }
+            Button(StudioStrings.save) { _ = onSave?() }
                 .buttonStyle(.bordered)
                 .keyboardShortcut("s", modifiers: .command)
                 .help("\(StudioStrings.save) (⌘S)")

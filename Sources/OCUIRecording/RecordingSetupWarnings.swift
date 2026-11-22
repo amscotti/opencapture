@@ -144,7 +144,7 @@ public enum RecordingSetupWarnings {
                     kind: .presetUnsupported(fallback: snapshot.capability.fallbackPreset),
                     severity: .blocking))
         }
-        if !snapshot.capability.codecSupported {
+        if !snapshot.selection.gifFlavor, !snapshot.capability.codecSupported {
             warnings.append(
                 .init(
                     kind: .codecUnsupported(fallback: snapshot.capability.fallbackCodec),

@@ -9,10 +9,6 @@ on:
   push:
     branches: [main]
 
-env:
-  XCODE_VERSION: "26.5"
-  CODE_SIGNING_ALLOWED: NO
-
 jobs:
   verify:
     runs-on: macos-26
@@ -24,10 +20,13 @@ jobs:
       - name: Select approved Xcode (fail if unavailable)
         run: |
           set -euo pipefail
+          # shellcheck disable=SC1091
+          source Tools/expected-versions.env
+          echo "EXPECTED_XCODE_VERSION=${EXPECTED_XCODE_VERSION}" >> "$GITHUB_ENV"
           ls /Applications/ | grep -i xcode || true
-          CANDIDATE="/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          CANDIDATE="/Applications/Xcode_${EXPECTED_XCODE_VERSION}.app/Contents/Developer"
           if [[ ! -d "$CANDIDATE" ]]; then
-            echo "FAIL: approved Xcode ${XCODE_VERSION} not on this runner" >&2
+            echo "FAIL: approved Xcode ${EXPECTED_XCODE_VERSION} not on this runner" >&2
             exit 1
           fi
           sudo xcode-select -s "$CANDIDATE"
@@ -49,9 +48,9 @@ jobs:
             build/DerivedData
             .build
             ~/Library/Caches/org.swift.swiftpm
-          key: v1-macos-26-xcode${{ env.XCODE_VERSION }}-arm64-${{ hashFiles('mise.toml', 'mise.lock', 'Package.swift', 'Package.resolved', 'project.yml') }}
+          key: v1-macos-26-xcode${{ env.EXPECTED_XCODE_VERSION }}-arm64-${{ hashFiles('mise.toml', 'mise.lock', 'Package.swift', 'project.yml') }}
           restore-keys: |
-            v1-macos-26-xcode${{ env.XCODE_VERSION }}-arm64-
+            v1-macos-26-xcode${{ env.EXPECTED_XCODE_VERSION }}-arm64-
 
       - name: Install tools
         uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
@@ -59,7 +58,15 @@ jobs:
           install: true
 
       - name: Verify
+        env:
+          OC_DOCTOR_STRICT: "1"
         run: mise run verify
+
+      - name: Audit localization catalogs
+        run: python3 -B Tools/localization-audit.py
+
+      - name: Check shortcut reference sync
+        run: python3 -B Tools/generate-shortcuts.py --check
 
       - name: Test coverage accounting
         run: mise run test-coverage-report

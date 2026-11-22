@@ -32,10 +32,7 @@ public enum AnnotationRenderer {
         guard width > 0, height > 0 else {
             return nil
         }
-        let space =
-            document.baseImage.colorSpace
-            ?? CGColorSpace(name: CGColorSpace.sRGB)
-            ?? CGColorSpaceCreateDeviceRGB()
+        let space = AnnotationRaster.workingColorSpace(for: document.baseImage)
         guard
             let context = CGContext(
                 data: nil, width: width, height: height,
@@ -87,6 +84,20 @@ public enum AnnotationRenderer {
             return render(plain, region: region)
         }
         return render(document, region: region)
+    }
+
+    /// Renders the document reusing an optional pre-rendered static
+    /// background layer (`BackgroundRenderer.renderBackgroundLayer`).
+    public static func render(_ document: AnnotationDocument, cachedBackground: CGImage?) -> CGImage? {
+        guard case .styled(let style) = document.background else {
+            return render(document, region: nil, includeBackground: false)
+        }
+        guard let content = renderContent(document) else {
+            return nil
+        }
+        return BackgroundRenderer.compose(
+            content: content, style: style, cachedBackground: cachedBackground,
+            assets: { document.imageAssets[$0] })
     }
 
     private static func composeBackground(
@@ -144,7 +155,16 @@ struct ObjectDrawer {
     var mapping: AnnotationRenderer.CoordinateMapping
     var space: CGColorSpace
     var assets: [String: CGImage]
-    var ciContext = CIContext(options: [.useSoftwareRenderer: false])
+
+    private static let hardwareCIContext = CIContext(options: [.useSoftwareRenderer: false])
+    private static let softwareCIContext = CIContext(options: [.useSoftwareRenderer: true])
+
+    static func createCGImage(_ image: CIImage, from extent: CGRect, forceSoftware: Bool) -> CGImage? {
+        if !forceSoftware, let rendered = hardwareCIContext.createCGImage(image, from: extent) {
+            return rendered
+        }
+        return softwareCIContext.createCGImage(image, from: extent)
+    }
 
     mutating func draw(_ object: AnnotationObject) {
         switch object {

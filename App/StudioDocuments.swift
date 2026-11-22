@@ -27,6 +27,7 @@ final class StudioDocumentController {
     var onRecordProject: ((URL) -> Void)?
 
     private var windows: [String: StudioWindowController] = [:]
+    private var unsavedWorkspaces: Set<String> = []
     private let exports = StudioExportCoordinator()
 
     init(workspace: URL, appVersion: String) {
@@ -61,6 +62,7 @@ final class StudioDocumentController {
             let package = uniquePackageURL(
                 basename: URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent)
             let loaded = try await StudioStore.createFromBundle(bundleURL: url, packageURL: package)
+            unsavedWorkspaces.insert(loaded.packageURL.path)
             present(loaded: loaded, name: package.deletingPathExtension().lastPathComponent)
         } catch let error as OCError {
             onOpenError?(error)
@@ -76,6 +78,7 @@ final class StudioDocumentController {
             let package = uniquePackageURL(
                 basename: URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent)
             let loaded = try await StudioStore.createFromImport(movieURL: url, packageURL: package)
+            unsavedWorkspaces.insert(loaded.packageURL.path)
             present(loaded: loaded, name: package.deletingPathExtension().lastPathComponent)
         } catch let error as OCError {
             onOpenError?(error)
@@ -96,9 +99,11 @@ final class StudioDocumentController {
         do {
             journal = try loaded.loadJournal()
         } catch let error as OCError {
+            cleanupTemporaryOrUnsaved(loaded.packageURL)
             onOpenError?(error)
             return
         } catch {
+            cleanupTemporaryOrUnsaved(loaded.packageURL)
             onOpenError?(OCError(code: .projectCorrupt))
             return
         }
@@ -110,7 +115,9 @@ final class StudioDocumentController {
         let controller = StudioWindowController(model: model, title: name, exports: exports)
         windows[key] = controller
         controller.onClose = { [weak self] in
-            _ = self?.windows.removeValue(forKey: key)
+            guard let self else { return }
+            _ = self.windows.removeValue(forKey: key)
+            self.cleanupTemporaryOrUnsaved(loaded.packageURL)
         }
         wire(model: model, controller: controller, packageURL: loaded.packageURL)
         // Flat imports probe for a mixed audio track asynchronously;
@@ -139,6 +146,7 @@ final class StudioDocumentController {
         model.onSave = { [weak self, weak controller] document in
             _ = try StudioStore.save(
                 document: document, packageURL: packageURL, appVersion: self?.appVersion ?? "0.1.0")
+            self?.unsavedWorkspaces.remove(packageURL.path)
             self?.onRecordProject?(packageURL)
             controller?.refreshDirtyDot()
         }
@@ -201,6 +209,15 @@ final class StudioDocumentController {
         }
         return candidate
     }
+
+    private func cleanupTemporaryOrUnsaved(_ packageURL: URL) {
+        let tempRoot = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
+        let isTemporary = packageURL.resolvingSymlinksInPath().path.hasPrefix(tempRoot)
+        let wasUnsaved = unsavedWorkspaces.remove(packageURL.path) != nil
+        if wasUnsaved || isTemporary {
+            try? FileManager.default.removeItem(at: packageURL)
+        }
+    }
 }
 
 /// Studio composition wiring. Lives here (not in the shared wiring
@@ -223,10 +240,13 @@ extension AppDelegate {
             movie: { [weak self] url, filename in
                 Task { [weak self] in await self?.studioDocuments.openMovie(url, filename: filename) }
             })
+        Task { @MainActor [weak self] in
+            await self?.session.recoverPendingRecordings(studioDocuments: self?.studioDocuments)
+        }
     }
 
     /// Records a saved Studio project in history (retention-checked;
-    /// failures log without failing the save).
+    /// deduplicates per package URL and cleans prior clones).
     @MainActor
     private func recordStudioProject(_ packageURL: URL) async {
         let snapshot = await settingsStore.current()
@@ -234,14 +254,19 @@ extension AppDelegate {
             return
         }
         await historyStore.setRetention(snapshot.historyRetention)
+        let prior = await historyStore.entries(kind: .studio).filter { $0.dedupeKey == packageURL.path }
         let displayName = packageURL.deletingPathExtension().lastPathComponent
         let thumbnail = await studioPoster(packageURL: packageURL)
         let draft = HistoryDraft(
             kind: .studio, displayName: displayName,
             filename: packageURL.lastPathComponent,
-            asset: .project(sourceURL: packageURL, thumbnailData: thumbnail))
+            asset: .project(sourceURL: packageURL, thumbnailData: thumbnail),
+            dedupeKey: packageURL.path)
         do {
-            _ = try await historyStore.record(draft)
+            let recorded = try await historyStore.record(draft)
+            for old in prior where old.id != recorded.id {
+                await historyStore.delete(id: old.id)
+            }
         } catch {
             OCLog.capture.error("history studio record failed: \(String(describing: error), privacy: .public)")
         }

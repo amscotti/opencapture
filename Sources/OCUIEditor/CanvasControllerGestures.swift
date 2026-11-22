@@ -17,7 +17,8 @@ extension CanvasController {
         guard let model, let start = pressPoint else {
             return
         }
-        if distance(start, event.point) > 3 / model.zoom {
+        let effectiveScale = max(model.zoom * model.proxyPolicy.scale, 0.05)
+        if distance(start, event.point) > 3 / effectiveScale {
             movedFar = true
         }
         switch pressTarget {
@@ -70,15 +71,22 @@ extension CanvasController {
     }
 
     func moveDrag(to point: CGPoint, shiftHeld: Bool) {
-        guard let model, let last = lastPoint else {
+        guard let model, let start = pressPoint else {
             return
         }
-        let delta = CGVector(dx: point.x - last.x, dy: point.y - last.y)
-        // Snap the primary selection against the canvas and neighbors.
+        var totalDelta = CGVector(dx: point.x - start.x, dy: point.y - start.y)
+        if shiftHeld {
+            if abs(totalDelta.dx) >= abs(totalDelta.dy) {
+                totalDelta.dy = 0
+            } else {
+                totalDelta.dx = 0
+            }
+        }
+        let targetTotal: CGVector
         if let id = model.selection.first, model.selection.count == 1,
-            let object = model.document.object(id: id), let bounds = object.bounds
+            let startBounds = dragStartBounds
         {
-            let candidate = bounds.origin + delta
+            let candidate = startBounds.origin + totalDelta
             let others = model.document.objects.compactMap { other -> CGRect? in
                 guard other.id != id else {
                     return nil
@@ -86,16 +94,26 @@ extension CanvasController {
                 return other.bounds
             }
             let canvas = CGRect(origin: .zero, size: model.document.baseSize)
+            let effectiveScale = max(model.zoom * model.proxyPolicy.scale, 0.05)
             let snapped = AlignmentGuides.snap(
-                origin: candidate, size: bounds.size, canvas: canvas, others: others,
-                threshold: 4 / model.zoom)
+                origin: candidate, size: startBounds.size, canvas: canvas, others: others,
+                threshold: 4 / effectiveScale)
             model.guides = snapped.guides
-            let adjusted = CGVector(
-                dx: snapped.origin.x - bounds.minX, dy: snapped.origin.y - bounds.minY)
-            model.moveSelection(by: adjusted, axisLock: shiftHeld)
+            targetTotal = CGVector(
+                dx: (shiftHeld && totalDelta.dx == 0) ? 0 : (snapped.origin.x - startBounds.minX),
+                dy: (shiftHeld && totalDelta.dy == 0) ? 0 : (snapped.origin.y - startBounds.minY))
         } else {
             model.guides = []
-            model.moveSelection(by: delta, axisLock: shiftHeld)
+            targetTotal = totalDelta
+        }
+        let step = CGVector(
+            dx: targetTotal.dx - dragAppliedDelta.dx,
+            dy: targetTotal.dy - dragAppliedDelta.dy)
+        if step.dx != 0 || step.dy != 0 {
+            model.moveSelection(by: step, axisLock: false)
+            dragAppliedDelta = CGVector(
+                dx: dragAppliedDelta.dx + step.dx,
+                dy: dragAppliedDelta.dy + step.dy)
         }
     }
 
@@ -109,12 +127,12 @@ extension CanvasController {
         case .lineEnd:
             model.moveLineEndpoint(id: id, end: true, to: point)
         default:
-            guard let bounds = object.bounds else {
+            guard let geometryRect = CanvasHitTesting.geometryRect(for: object) else {
                 return
             }
             model.setObjectRect(
                 id: id,
-                rect: CanvasHitTesting.resize(rect: bounds, handle: handle, to: point, square: shiftHeld))
+                rect: CanvasHitTesting.resize(rect: geometryRect, handle: handle, to: point, square: shiftHeld))
         }
     }
 
@@ -134,12 +152,10 @@ extension CanvasController {
         case .bottomLeft: mapped = .bottomLeft
         case .left: mapped = .left
         }
+        let ratio = session.aspect.ratio ?? (shiftHeld ? 1.0 : nil)
         let resized = CanvasHitTesting.resize(
-            rect: session.rect, handle: mapped, to: point,
-            square: shiftHeld && session.aspect == .square)
-        model.updateCrop(
-            rect: CropSession.constrain(
-                resized, to: session.aspect, anchor: session.rect.origin))
+            rect: session.rect, handle: mapped, to: point, aspectRatio: ratio)
+        model.updateCrop(rect: resized)
     }
 
     // MARK: - Release
@@ -154,13 +170,24 @@ extension CanvasController {
             pressTarget = .nothing
             pressPoint = nil
             lastPoint = nil
+            dragStartBounds = nil
+            dragAppliedDelta = .zero
+            pendingToggleID = nil
+            pressedHitID = nil
             model.gestureActive = false
             model.guides = []
         }
         switch pressTarget {
-        case .nothing, .moveObject, .handle, .cropHandle:
+        case .nothing, .handle, .cropHandle, .cropNew:
             return
-        case .cropNew:
+        case .moveObject:
+            if !movedFar {
+                if let toggleID = pendingToggleID {
+                    model.select(id: toggleID, additive: true)
+                } else if !event.shiftHeld, let hitID = pressedHitID, model.selection.count > 1 {
+                    model.select(id: hitID, additive: false)
+                }
+            }
             return
         case .pencil:
             guard movedFar, draftPoints.count >= 2 else {

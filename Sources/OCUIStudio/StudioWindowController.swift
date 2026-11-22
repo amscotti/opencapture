@@ -116,7 +116,7 @@ public final class StudioWindowController: NSObject, NSWindowDelegate {
         window.delegate = self
         window.studioModel = model
         model.undoManager = window.undoManager
-        rootView.onSave = { [weak self] in self?.model.save() }
+        rootView.onSave = { [weak self] in self?.model.save() ?? false }
         rootView.onClose = { [weak self] in self?.closeConfirmed() }
         model.onPresentExport = { [weak self] export in
             guard let self else { return }
@@ -168,6 +168,7 @@ public final class StudioWindowController: NSObject, NSWindowDelegate {
     public func windowWillClose(_ notification: Notification) {
         _ = notification
         model.pause()
+        model.cleanupAudioClip()
         onClose?()
     }
 
@@ -175,6 +176,7 @@ public final class StudioWindowController: NSObject, NSWindowDelegate {
         window.delegate = nil
         window.close()
         model.pause()
+        model.cleanupAudioClip()
         onClose?()
     }
 }

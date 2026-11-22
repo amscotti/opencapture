@@ -79,7 +79,7 @@ import Testing
 
     @Test func unknownDesignFallsBackToTransparent() throws {
         let content = try #require(SyntheticCaptureImage.solid(width: 16, height: 16))
-        let style = BackgroundStyle(fill: .library(designID: "no-such-design"), padding: 8)
+        let style = BackgroundStyle(fill: .library(designID: "no-such-design"), padding: 8, shadowRadius: 0)
         let rendered = try #require(BackgroundRenderer.compose(content: content, style: style))
         let corner = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 1, pointY: 1))
         #expect(corner.alpha == 0)
@@ -87,7 +87,7 @@ import Testing
 
     @Test func missingCustomAssetFallsBackToTransparent() throws {
         let content = try #require(SyntheticCaptureImage.solid(width: 16, height: 16))
-        let style = BackgroundStyle(fill: .customImage(assetName: "missing.png"), padding: 8)
+        let style = BackgroundStyle(fill: .customImage(assetName: "missing.png"), padding: 8, shadowRadius: 0)
         let rendered = try #require(BackgroundRenderer.compose(content: content, style: style))
         let corner = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 1, pointY: 1))
         #expect(corner.alpha == 0)

@@ -76,9 +76,7 @@ public struct SystemPermissionBackend: PermissionBackend {
         case .accessibility:
             return AXIsProcessTrusted() ? .granted : .requestNeeded
         case .inputMonitoring:
-            // No query API exists without attempting observation; the
-            // request path probes with a momentary event tap.
-            return .unknown
+            return CGPreflightListenEventAccess() ? .granted : .requestNeeded
         }
     }
 

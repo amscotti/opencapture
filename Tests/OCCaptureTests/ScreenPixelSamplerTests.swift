@@ -1,8 +1,33 @@
 import CoreGraphics
 import Foundation
 import OCCapture
+import OCCore
 import TestSupport
 import Testing
+
+private actor RecordingSamplerGateway: SCKGateway {
+    let displays: [ShareableDisplay]
+    let image: CGImage
+    private(set) var lastRequestedDisplay: ShareableDisplay?
+
+    init(displays: [ShareableDisplay], image: CGImage) {
+        self.displays = displays
+        self.image = image
+    }
+
+    func shareableContent() async throws -> ShareableContentSnapshot {
+        ShareableContentSnapshot(displays: displays, windows: [])
+    }
+
+    func captureDisplay(_ display: ShareableDisplay, excludingWindowIDs: [UInt32]) async throws -> CGImage {
+        lastRequestedDisplay = display
+        return image
+    }
+
+    func captureWindow(_ window: ShareableWindow, pixelSize: CGSize) async throws -> CGImage {
+        image
+    }
+}
 
 @Suite struct ScreenPixelSamplerTests {
     @Test func readFindsQuadrantColors() throws {
@@ -89,5 +114,53 @@ import Testing
         #expect(color.green > 0.9)
         #expect(color.red < 0.1)
         #expect(color.blue < 0.1)
+    }
+
+    @Test func readTonemapsFloatHDRImage() throws {
+        let space = try #require(CGColorSpace(name: CGColorSpace.linearSRGB))
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue
+        let context = try #require(
+            CGContext(
+                data: nil, width: 8, height: 8, bitsPerComponent: 32,
+                bytesPerRow: 0, space: space, bitmapInfo: bitmapInfo))
+        let hdr = try #require(CGColor(colorSpace: space, components: [2.0, 0.0, 0.0, 1.0]))
+        context.setFillColor(hdr)
+        context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        let image = try #require(context.makeImage())
+        let sampled = try #require(
+            SampledColor.read(
+                from: image, at: CGPoint(x: 4, y: 4),
+                displayFramePoints: CGRect(x: 0, y: 0, width: 8, height: 8), scale: 1))
+        #expect(sampled.red > 0.8 && sampled.green < 0.1 && sampled.blue < 0.1)
+    }
+
+    @Test func sampleMatchesAppKitSecondaryDisplayAboveMain() async throws {
+        // Main display: (0, 0, 1440, 900) in AppKit.
+        // Secondary display: stacked above and left at (-1920, 900, 1920, 1200) in AppKit.
+        // Quartz frame for secondary: y = 900 - 2100 = -1200.
+        let mainAppKit = OCDisplayFrame(
+            displayID: 1, framePoints: CGRect(x: 0, y: 0, width: 1440, height: 900), scale: .one)
+        let secondaryAppKit = OCDisplayFrame(
+            displayID: 2, framePoints: CGRect(x: -1920, y: 900, width: 1920, height: 1200), scale: .one)
+        let card = try #require(SyntheticCaptureImage.quadrantCard(width: 1920, height: 1200))
+        let gateway = RecordingSamplerGateway(
+            displays: [
+                ShareableDisplay(
+                    displayID: 1, frameQuartzPoints: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                    pixelWidth: 1440, pixelHeight: 900),
+                ShareableDisplay(
+                    displayID: 2, frameQuartzPoints: CGRect(x: -1920, y: -1200, width: 1920, height: 1200),
+                    pixelWidth: 1920, pixelHeight: 1200),
+            ],
+            image: card)
+        let sampler = ScreenPixelSampler(capture: CaptureService(gateway: gateway))
+        // Top-left quadrant in AppKit on secondary display: x = -1800, y = 2000 (near top).
+        let sampled = try await sampler.sample(
+            at: CGPoint(x: -1800, y: 2000),
+            displays: [mainAppKit, secondaryAppKit],
+            mainHeightPoints: 900)
+        #expect(sampled.red > 0.9 && sampled.green < 0.1 && sampled.blue < 0.1)
+        let requested = try #require(await gateway.lastRequestedDisplay)
+        #expect(requested.displayID == 2)
     }
 }

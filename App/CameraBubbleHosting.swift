@@ -44,6 +44,7 @@ final class CameraBubbleController {
             return
         }
         applyFraming(panel, model: model)
+        model.usesHostWindowDrag = true
         model.onDrag = { [weak self] translation in
             guard let self, let panel = self.panel else {
                 return
@@ -52,7 +53,7 @@ final class CameraBubbleController {
             let clamped = self.displayBounds.map { RecordingPanelPlacement.clamped(moved, to: $0) } ?? moved
             panel.setFrameOrigin(clamped.origin)
         }
-        panel.contentView = NSHostingView(rootView: CameraBubbleView(model: model))
+        panel.contentView = makeHostingView(model: model)
         panel.setContentSize(contentSize(for: model))
         place(panel, position: position)
         panel.orderFrontRegardless()
@@ -63,8 +64,14 @@ final class CameraBubbleController {
         guard let panel, let model else {
             return
         }
-        panel.contentView = NSHostingView(rootView: CameraBubbleView(model: model))
+        panel.contentView = makeHostingView(model: model)
         panel.orderFrontRegardless()
+    }
+
+    private func makeHostingView(model: CameraBubbleModel) -> NSHostingView<CameraBubbleView> {
+        let hosting = CameraBubbleHostingView(rootView: CameraBubbleView(model: model))
+        hosting.sizingOptions = []
+        return hosting
     }
 
     func hide() {
@@ -141,5 +148,36 @@ final class CameraBubbleController {
     isolated deinit {
         if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
         if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
+    }
+}
+
+/// Hosts `CameraBubbleView` and tracks window movement in screen-space
+/// coordinates (`NSEvent.mouseLocation`) so dragging never feeds back
+/// into moving view-local gesture frames.
+private final class CameraBubbleHostingView: NSHostingView<CameraBubbleView> {
+    private var lastMouseScreenLocation: NSPoint?
+
+    override func mouseDown(with event: NSEvent) {
+        lastMouseScreenLocation = NSEvent.mouseLocation
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let previous = lastMouseScreenLocation else {
+            super.mouseDragged(with: event)
+            return
+        }
+        let current = NSEvent.mouseLocation
+        lastMouseScreenLocation = current
+        // AppKit screen Y grows upward; CameraBubbleModel expects SwiftUI (+Y down) deltas.
+        let delta = CGVector(dx: current.x - previous.x, dy: previous.y - current.y)
+        if delta.dx != 0 || delta.dy != 0 {
+            rootView.model.drag(by: delta)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        lastMouseScreenLocation = nil
+        super.mouseUp(with: event)
     }
 }

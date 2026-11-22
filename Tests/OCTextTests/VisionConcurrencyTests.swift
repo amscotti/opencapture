@@ -27,4 +27,26 @@ import Testing
         let onMain = try await VisionOperationQueue.perform { Thread.isMainThread }
         #expect(!onMain)
     }
+
+    @Test(.timeLimit(.minutes(1))) func metadataProbeDoesNotStallBehindOCRQueue() async throws {
+        let (startedStream, startedContinuation) = AsyncStream<Void>.makeStream()
+        let releaseOCR = DispatchSemaphore(value: 0)
+        let ocrTask = Task.detached {
+            try await VisionOperationQueue.perform {
+                startedContinuation.yield()
+                startedContinuation.finish()
+                releaseOCR.wait()
+            }
+        }
+        for await _ in startedStream {}
+        var released = false
+        defer {
+            if !released { releaseOCR.signal() }
+        }
+        let languages = try VisionCapabilities.supportedRecognitionLanguages()
+        #expect(!languages.isEmpty)
+        released = true
+        releaseOCR.signal()
+        try await ocrTask.value
+    }
 }

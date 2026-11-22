@@ -11,6 +11,7 @@ import SwiftUI
 public struct CaptureOverlayView: View {
     @Bindable var model: SelectionModel
     let display: DisplaySnapshot
+    private let frozenImage: NSImage?
     @State private var dragActive = false
     @State private var loupeImage: NSImage?
     @State private var loupeLocal: CGPoint?
@@ -18,6 +19,9 @@ public struct CaptureOverlayView: View {
     public init(model: SelectionModel, display: DisplaySnapshot) {
         self.model = model
         self.display = display
+        self.frozenImage = model.frozenFrames[display.displayID].map {
+            NSImage(cgImage: $0, size: display.frame.size)
+        }
     }
 
     public var body: some View {
@@ -33,6 +37,7 @@ public struct CaptureOverlayView: View {
                 badgeLayer
                 toolbarLayer(size: proxy.size)
             }
+            .coordinateSpace(name: "overlay")
             .frame(width: proxy.size.width, height: proxy.size.height)
             .contentShape(Rectangle())
             .gesture(selectionDrag)
@@ -53,8 +58,8 @@ public struct CaptureOverlayView: View {
 
     private func backgroundLayer(size: CGSize) -> some View {
         Group {
-            if let frozen = model.frozenFrames[display.displayID] {
-                Image(nsImage: NSImage(cgImage: frozen, size: display.frame.size))
+            if let frozenImage {
+                Image(nsImage: frozenImage)
                     .resizable()
                     .frame(width: size.width, height: size.height)
             } else {
@@ -168,7 +173,7 @@ public struct CaptureOverlayView: View {
             if model.hoverDisplayID == display.displayID || model.hoverDisplayID == nil {
                 VStack {
                     Spacer()
-                    OverlayToolbar(model: model)
+                    OverlayToolbar(model: model, containerSize: size)
                         .padding(.bottom, OCDesignTokens.Geometry.paddingL * 2)
                 }
                 .frame(width: size.width)
@@ -281,8 +286,12 @@ public struct CaptureOverlayView: View {
     }
 
     // MARK: - Handles
+}
 
-    private func moveHandle(_ handle: ResizeHandle, to local: CGPoint) {
+/// Border widths and handle helpers live in an extension so the view
+/// body stays under the body-length rule.
+extension CaptureOverlayView {
+    fileprivate func moveHandle(_ handle: ResizeHandle, to local: CGPoint) {
         guard let current = model.selectionAppKit else {
             return
         }
@@ -290,11 +299,7 @@ public struct CaptureOverlayView: View {
         let desktop = model.localToDesktop(local, in: display)
         model.setSelection(handle.apply(to: current, draggedTo: desktop))
     }
-}
 
-/// Border widths live in an extension so the view body stays under the
-/// body-length rule.
-extension CaptureOverlayView {
     fileprivate var borderOuterWidth: Double {
         OCDesignTokens.SelectionBorder.points(
             physicalPixels: OCDesignTokens.SelectionBorder.outerPhysicalPixels,

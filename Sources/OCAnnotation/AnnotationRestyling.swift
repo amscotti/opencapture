@@ -114,13 +114,33 @@ public enum AnnotationRestyling {
         var payload = original
         switch change {
         case .color(let color): payload.color = color
-        case .fontSize(let size): payload.fontSize = positive(size, fallback: payload.fontSize)
+        case .fontSize(let size):
+            payload.fontSize = positive(size, fallback: payload.fontSize)
+            payload.frame = fittedFrame(for: payload)
         case .textStyle(let style):
+            let previousStyle = payload.style
             payload.style = style
             payload.fontSize = AnnotationDefaults.textSpec(style).fontSize
+            if style == .marker {
+                payload.color = .white
+            } else if previousStyle == .marker, payload.color == .white {
+                payload.color = AnnotationDefaults.textSpec(style).color
+            }
+            payload.frame = fittedFrame(for: payload)
         default: break
         }
         return payload
+    }
+
+    private static func fittedFrame(for text: TextObject) -> CodableRect {
+        let fitted = AnnotationDefaults.fittedTextSize(
+            for: text.text, style: text.style, fontSize: text.fontSize,
+            minWidth: 48, minHeight: max(text.fontSize * 1.4, 28),
+            constrainedToWidth: max(text.frame.width, 160))
+        return CodableRect(
+            x: text.frame.x, y: text.frame.y,
+            width: max(text.frame.width, Double(fitted.width)),
+            height: Double(fitted.height))
     }
 
     private static func counter(_ original: CounterObject, _ change: AnnotationStyleChange) -> CounterObject {

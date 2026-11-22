@@ -43,4 +43,22 @@ import Testing
         let output = CaptureColor.tonemapToSDR(image)
         #expect(output === image, "8-bit sources must not be re-rendered")
     }
+
+    @Test func tonemapPreservesDisplayP3Gamut() throws {
+        let space = try #require(CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3))
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue
+        guard
+            let context = CGContext(
+                data: nil, width: 16, height: 16, bitsPerComponent: 32,
+                bytesPerRow: 0, space: space, bitmapInfo: bitmapInfo)
+        else {
+            throw OCError(code: .captureFailed, details: ["reason": "float-p3-unavailable"])
+        }
+        let displayP3 = try #require(CGColor(colorSpace: space, components: [1.5, 0.2, 0.2, 1.0]))
+        context.setFillColor(displayP3)
+        context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        let image = try #require(context.makeImage())
+        let output = CaptureColor.tonemapToSDR(image)
+        #expect(OCColorPolicy.classify(output.colorSpace) == .displayP3)
+    }
 }

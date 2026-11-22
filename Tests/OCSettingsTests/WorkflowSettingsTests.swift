@@ -99,10 +99,12 @@ private let sampleFrame = StoredRect(minX: 100, minY: 200, width: 320, height: 2
             recording: ReservedRecordingRules(autoSave: true, autoCopy: true))
         let plan = OutputPlan.plan(rules: rules)
         #expect(plan.save && plan.copyImage && plan.pin && plan.openEditor)
-        // Recording flags never leak into the image plan: an image-only
-        // rule set with recording enabled still plans nothing extra.
-        let reserved = AfterCaptureRules(recording: ReservedRecordingRules(autoSave: true))
-        #expect(OutputPlan.plan(rules: reserved).save == true)
+        // Recording flags never leak into the image plan: disabling image
+        // rules stays disabled even when recording rules are enabled.
+        let reserved = AfterCaptureRules(
+            autoSave: false, autoCopyImage: false,
+            recording: ReservedRecordingRules(autoSave: true, autoCopy: true))
+        #expect(OutputPlan.plan(rules: reserved).save == false)
         #expect(OutputPlan.plan(rules: reserved).copyImage == false)
     }
 

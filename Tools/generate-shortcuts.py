@@ -16,7 +16,6 @@ Usage: python3 Tools/generate-shortcuts.py [--check]
 """
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -99,12 +98,9 @@ def carried_notes():
 
 
 def render(entries, notes):
-    revision = subprocess.run(
-        ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT
-    ).stdout.strip()
     lines = [
         BEGIN,
-        f"> Generated from the live command registry at {revision or 'unknown'} — do not",
+        "> Generated from the live command registry — do not",
         "> hand-edit this region. Run `python3 Tools/generate-shortcuts.py` after",
         "> registry changes; notes carry forward keyed by action ID.",
         "",

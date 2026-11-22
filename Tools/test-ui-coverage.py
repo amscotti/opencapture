@@ -30,7 +30,7 @@ def main():
     profiles.mkdir()
     run(["mise", "run", "generate"])
     run(["xcodebuild", "-project", str(root / "OpenCapture.xcodeproj"), "-scheme", "OpenCapture",
-         "-configuration", "Debug", "-destination", "platform=macOS", "-derivedDataPath", str(derived),
+         "-configuration", "Debug", "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(derived),
          "ENABLE_CODE_COVERAGE=YES", "CLANG_ENABLE_CODE_COVERAGE=YES",
          "OTHER_SWIFT_FLAGS=$(inherited) -profile-generate -profile-coverage-mapping",
          "OTHER_LDFLAGS=$(inherited) -fprofile-instr-generate", "build"], output / "build.log")

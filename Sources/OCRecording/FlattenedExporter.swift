@@ -90,38 +90,66 @@ public enum FlattenedExporter {
         let session = try GIFEncodeSession(url: outputURL, loopCount: 0)
         do {
             var index = 0
-            var lastOutput = 0.0
+            var pending: (image: CGImage, time: Double)?
             let duration = max(manifest.outputDuration, 0.001)
+            let context = GIFExportContext(
+                events: events, manifest: manifest, decisions: decisions, map: map)
             while let sample = screenOutput.copyNextSampleBuffer() {
                 if isCancelled?() == true {
                     throw OCError(code: .recordingCancelled, details: ["stage": "gif-export"])
                 }
                 let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                let keep = index % map.frameInterval == 0
                 index += 1
-                guard index % map.frameInterval == 0 else {
+                guard keep else {
                     continue
                 }
-                let cameraFrame = readCameraFrame(camera: camera, at: time)
-                guard
-                    let pixels = CMSampleBufferGetImageBuffer(sample),
-                    let screen = PixelBufferConvert.toCGImage(pixels),
-                    let composed = RecordingCompositor.composite(
-                        screen: screen, moment: FrameMoment(journal: events, time: time + manifest.screenStartOutput),
-                        cameraFrame: cameraFrame,
-                        decisions: frameDecisions(decisions, at: time + manifest.screenStartOutput, events: events),
-                        outputSize: CGSize(width: manifest.outputWidth, height: manifest.outputHeight))
-                else {
+                guard let sized = compositeGIFFrame(sample: sample, camera: camera, time: time, context: context) else {
                     continue
                 }
-                let sized = GIFEncoder.scaled(composed, scale: map.scale) ?? composed
-                try session.append(sized, delay: max(time - lastOutput, 0.02))
-                lastOutput = time
+                if let previous = pending {
+                    try session.append(previous.image, delay: max(time - previous.time, 0.02))
+                }
+                pending = (sized, time)
                 progress?(min(time / duration, 1))
+            }
+            if let last = pending {
+                try session.append(last.image, delay: max(duration - last.time, 0.02))
             }
             try session.finish()
         } catch {
             session.cancel()
             throw error
+        }
+    }
+
+    private struct GIFExportContext {
+        let events: EventJournal
+        let manifest: SourceBundleManifest
+        let decisions: FlattenedDecisions
+        let map: GIFQualityMap
+    }
+
+    private static func compositeGIFFrame(
+        sample: CMSampleBuffer, camera: CameraReader?, time: Double, context: GIFExportContext
+    ) -> CGImage? {
+        autoreleasepool {
+            let cameraFrame = readCameraFrame(camera: camera, at: time)
+            let manifest = context.manifest
+            guard
+                let pixels = CMSampleBufferGetImageBuffer(sample),
+                let screen = PixelBufferConvert.toCGImage(pixels),
+                let composed = RecordingCompositor.composite(
+                    screen: screen,
+                    moment: FrameMoment(journal: context.events, time: time + manifest.screenStartOutput),
+                    cameraFrame: cameraFrame,
+                    decisions: frameDecisions(
+                        context.decisions, at: time + manifest.screenStartOutput, events: context.events),
+                    outputSize: CGSize(width: manifest.outputWidth, height: manifest.outputHeight))
+            else {
+                return nil
+            }
+            return GIFEncoder.scaled(composed, scale: context.map.scale) ?? composed
         }
     }
 
@@ -153,20 +181,26 @@ public enum FlattenedExporter {
                     throw OCError(code: .recordingCancelled, details: ["stage": "video-export"])
                 }
                 let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-                let cameraFrame = readCameraFrame(camera: camera, at: time)
-                guard
-                    let pixels = CMSampleBufferGetImageBuffer(sample),
-                    let screen = PixelBufferConvert.toCGImage(pixels),
-                    let composed = RecordingCompositor.composite(
-                        screen: screen,
-                        moment: FrameMoment(journal: inputs.events, time: time + inputs.manifest.screenStartOutput),
-                        cameraFrame: cameraFrame,
-                        decisions: frameDecisions(
-                            inputs.decisions, at: time + inputs.manifest.screenStartOutput, events: inputs.events),
-                        outputSize: CGSize(
-                            width: inputs.manifest.outputWidth, height: inputs.manifest.outputHeight)),
-                    let out = PixelBufferConvert.toPixelBuffer(composed)
-                else {
+                let out: CVPixelBuffer? = autoreleasepool {
+                    let cameraFrame = readCameraFrame(camera: camera, at: time)
+                    guard
+                        let pixels = CMSampleBufferGetImageBuffer(sample),
+                        let screen = PixelBufferConvert.toCGImage(pixels),
+                        let composed = RecordingCompositor.composite(
+                            screen: screen,
+                            moment: FrameMoment(journal: inputs.events, time: time + inputs.manifest.screenStartOutput),
+                            cameraFrame: cameraFrame,
+                            decisions: frameDecisions(
+                                inputs.decisions, at: time + inputs.manifest.screenStartOutput, events: inputs.events),
+                            outputSize: CGSize(
+                                width: inputs.manifest.outputWidth, height: inputs.manifest.outputHeight)),
+                        let out = PixelBufferConvert.toPixelBuffer(composed)
+                    else {
+                        return nil
+                    }
+                    return out
+                }
+                guard let out else {
                     continue
                 }
                 try await appendWaiting(frame: out, at: time, writer: writer)
@@ -197,7 +231,7 @@ public enum FlattenedExporter {
         }
     }
 
-    private static func makeVideoReader(url: URL) async throws -> (
+    static func makeVideoReader(url: URL) async throws -> (
         reader: AVAssetReader, output: AVAssetReaderTrackOutput
     ) {
         let asset = AVURLAsset(url: url)
@@ -216,88 +250,5 @@ public enum FlattenedExporter {
         }
         reader.add(output)
         return (reader, output)
-    }
-
-    private final class CameraReader {
-        let reader: AVAssetReader
-        let output: AVAssetReaderTrackOutput
-        var latest: CGImage?
-        var latestTime: Double
-        /// One-slot lookahead. AVAssetReader cannot rewind, so the
-        /// sample that ends an advance loop must be held for the next
-        /// video frame instead of being consumed and discarded.
-        var pending: CMSampleBuffer?
-
-        init(reader: AVAssetReader, output: AVAssetReaderTrackOutput) {
-            self.reader = reader
-            self.output = output
-            latest = nil
-            latestTime = -1
-            pending = nil
-        }
-
-        /// Pulls the next sample, serving the held lookahead first.
-        func nextSample() -> CMSampleBuffer? {
-            if let held = pending {
-                pending = nil
-                return held
-            }
-            return output.copyNextSampleBuffer()
-        }
-
-        func hold(_ sample: CMSampleBuffer) {
-            pending = sample
-        }
-    }
-
-    /// Resolves per-frame decisions: the latest journaled camera
-    /// decision at or before `time` wins (bubble moves, fullscreen
-    /// and visibility toggles mid-recording); without one the
-    /// static decision stands.
-    private static func frameDecisions(
-        _ decisions: FlattenedDecisions, at time: Double, events: EventJournal
-    ) -> FlattenedDecisions {
-        guard decisions.camera != nil, let live = events.camera(at: time) else {
-            return decisions
-        }
-        var frame = decisions
-        frame.camera = live
-        return frame
-    }
-
-    private static func makeCameraReader(
-        bundleURL: URL, manifest: SourceBundleManifest, decisions: FlattenedDecisions
-    ) async throws -> CameraReader? {
-        guard decisions.camera != nil, manifest.hasCameraTrack else {
-            return nil
-        }
-        let url = bundleURL.appendingPathComponent(SourceBundleLayout.cameraTrack)
-        let (reader, output) = try await makeVideoReader(url: url)
-        return CameraReader(reader: reader, output: output)
-    }
-
-    private static func readCameraFrame(camera: CameraReader?, at time: Double) -> CGImage? {
-        guard let camera else {
-            return nil
-        }
-        // Advance while the next sample is still at or before the
-        // video time; keep the latest (both streams are monotonic).
-        // A sample from the future is held for the next video frame:
-        // the reader cannot rewind, and dropping it froze the bubble
-        // whenever the camera cadence matched the video's.
-        while let sample = camera.nextSample() {
-            let sampleTime = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-            guard sampleTime <= time + 0.001 else {
-                camera.hold(sample)
-                break
-            }
-            if let pixels = CMSampleBufferGetImageBuffer(sample),
-                let image = PixelBufferConvert.toCGImage(pixels)
-            {
-                camera.latest = image
-                camera.latestTime = sampleTime
-            }
-        }
-        return camera.latest
     }
 }

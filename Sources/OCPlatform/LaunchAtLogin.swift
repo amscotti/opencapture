@@ -19,10 +19,34 @@ public protocol LaunchAtLoginBackend: Sendable {
 
 /// Live backend over `SMAppService.mainApp`.
 public struct SMAppServiceLaunchAtLogin: LaunchAtLoginBackend {
-    public init() {}
+    private let readStatus: @Sendable () -> SMAppService.Status
+    private let performRegister: @Sendable () throws -> Void
+    private let performUnregister: @Sendable () throws -> Void
+
+    public init() {
+        self.init(
+            readStatus: { SMAppService.mainApp.status },
+            performRegister: { try SMAppService.mainApp.register() },
+            performUnregister: { try SMAppService.mainApp.unregister() }
+        )
+    }
+
+    init(
+        readStatus: @escaping @Sendable () -> SMAppService.Status,
+        performRegister: @escaping @Sendable () throws -> Void,
+        performUnregister: @escaping @Sendable () throws -> Void
+    ) {
+        self.readStatus = readStatus
+        self.performRegister = performRegister
+        self.performUnregister = performUnregister
+    }
 
     public func currentState() -> LaunchAtLoginState {
-        switch SMAppService.mainApp.status {
+        Self.mapStatus(readStatus())
+    }
+
+    static func mapStatus(_ status: SMAppService.Status) -> LaunchAtLoginState {
+        switch status {
         case .enabled:
             return .enabled
         case .notRegistered, .notFound:
@@ -37,9 +61,9 @@ public struct SMAppServiceLaunchAtLogin: LaunchAtLoginBackend {
     public func setEnabled(_ enabled: Bool) throws {
         do {
             if enabled {
-                try SMAppService.mainApp.register()
+                try performRegister()
             } else {
-                try SMAppService.mainApp.unregister()
+                try performUnregister()
             }
         } catch {
             throw OCError(

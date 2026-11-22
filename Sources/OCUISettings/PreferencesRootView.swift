@@ -77,9 +77,9 @@ public struct PreferencesRootView: View {
         }
         .frame(minWidth: 560, minHeight: 380)
         .ocToast(item: toastBinding)
-        .ocErrorAlert(item: $model.presentedError) { recovery in
+        .ocErrorAlert(item: $model.presentedError) { error, recovery in
             if recovery == .openSettings {
-                SystemSettingsLinks.open(.screenRecording)
+                model.openSystemSettings(SettingsViewModel.systemSettingsPane(forErrorID: error.id))
             }
         }
         .task {

@@ -27,7 +27,42 @@ extension StudioDocumentModel {
             playhead = 0
         }
         isPlaying = true
-        startAudioPreview()
+        playGeneration += 1
+        let generation = playGeneration
+        playbackTimer?.invalidate()
+        playbackTimer = nil
+        audioPreviewTask?.cancel()
+        audioPreviewTask = nil
+        audioPlayer?.pause()
+        audioPlayer = nil
+        cleanupAudioClip()
+        if let provider = audioClipProvider, let packageURL {
+            let document = document
+            let startTime = playhead
+            audioPreviewTask = Task {
+                do {
+                    let url = try await provider(document, packageURL, startTime)
+                    guard !Task.isCancelled, isPlaying, playGeneration == generation else {
+                        try? FileManager.default.removeItem(at: url)
+                        return
+                    }
+                    activeAudioClipURL = url
+                    audioPlayer = AVPlayer(url: url)
+                    audioPlayer?.play()
+                } catch {
+                    audioPlayer = nil
+                }
+                guard isPlaying, playGeneration == generation else {
+                    return
+                }
+                startPlaybackTimer()
+            }
+        } else {
+            startPlaybackTimer()
+        }
+    }
+
+    private func startPlaybackTimer() {
         playbackTimer?.invalidate()
         let interval = min(frameInterval, 1 / 30)
         playbackTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
@@ -37,12 +72,21 @@ extension StudioDocumentModel {
 
     public func pause() {
         isPlaying = false
+        playGeneration += 1
         playbackTimer?.invalidate()
         playbackTimer = nil
         audioPreviewTask?.cancel()
         audioPreviewTask = nil
         audioPlayer?.pause()
         audioPlayer = nil
+        cleanupAudioClip()
+    }
+
+    public func cleanupAudioClip() {
+        if let url = activeAudioClipURL {
+            try? FileManager.default.removeItem(at: url)
+            activeAudioClipURL = nil
+        }
     }
 
     private func tickPlayback(by interval: Double) {
@@ -107,39 +151,25 @@ extension StudioDocumentModel {
     }
 
     /// Preview/export parity: smoothing applies once per journal use,
-    /// with the same code path `StudioExportRevision.capture` uses.
+    /// caching the result until smoothing strength or journal count changes.
     public func effectiveJournal(forPreview document: StudioProjectDocument) -> EventJournal {
-        guard document.cursor.smoothing > 0 else {
+        let strength = document.cursor.smoothing
+        guard strength > 0 else {
             return journal
         }
-        return EventJournal(
+        if let cached = cachedSmoothedJournal,
+            cachedSmoothedStrength == strength,
+            cachedSmoothedCount == journal.events.count
+        {
+            return cached
+        }
+        let smoothed = EventJournal(
             document: EventJournalDocument(
-                events: CursorSmoothing.smooth(events: journal.events, strength: document.cursor.smoothing)))
-    }
-
-    /// Plays the mixed-audio window under the playhead through the
-    /// same gain map as export (bounded 30s clip, temp file).
-    private func startAudioPreview() {
-        // Implemented by the host through `audioClipProvider`: the
-        // model owns transport, the host owns file URLs.
-        guard let provider = audioClipProvider, let packageURL else {
-            return
-        }
-        let document = document
-        let playhead = playhead
-        audioPreviewTask?.cancel()
-        audioPreviewTask = Task {
-            do {
-                let url = try await provider(document, packageURL, playhead)
-                guard !Task.isCancelled else {
-                    return
-                }
-                audioPlayer = AVPlayer(url: url)
-                audioPlayer?.play()
-            } catch {
-                audioPlayer = nil
-            }
-        }
+                events: CursorSmoothing.smooth(events: journal.events, strength: strength)))
+        cachedSmoothedStrength = strength
+        cachedSmoothedCount = journal.events.count
+        cachedSmoothedJournal = smoothed
+        return smoothed
     }
 
     // MARK: - Export
@@ -161,14 +191,18 @@ extension StudioDocumentModel {
 
     // MARK: - Save
 
-    public func save() {
+    @discardableResult
+    public func save() -> Bool {
         do {
             try onSave?(document)
             savedDocument = document
+            return true
         } catch let error as OCError {
             presentedError = ErrorPresentation.present(error)
+            return false
         } catch {
             presentedError = ErrorPresentation.present(OCError(code: .projectCorrupt))
+            return false
         }
     }
 

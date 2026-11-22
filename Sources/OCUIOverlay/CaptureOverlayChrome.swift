@@ -22,7 +22,7 @@ struct SelectionHandlesView: View {
                 )
                 .contentShape(Rectangle())
                 .gesture(
-                    DragGesture(coordinateSpace: .local)
+                    DragGesture(coordinateSpace: .named("overlay"))
                         .onChanged { value in
                             onMove(handle, value.location)
                         }
@@ -124,41 +124,43 @@ enum ResizeHandle: CaseIterable, Hashable {
 
     /// Moves this handle's edges to the dragged desktop point. Local
     /// top/bottom map to desktop maxY/minY (opposite y direction).
+    /// Clamps dragged edges against the opposite anchor edge so width
+    /// and height remain >= 1 without sliding the anchor.
     func apply(to rect: CGRect, draggedTo point: CGPoint) -> CGRect {
         var next = rect
         switch self {
         case .topLeft:
-            next.origin.x = point.x
-            next.size.width = rect.maxX - point.x
-            next.size.height = point.y - rect.minY
+            let left = min(point.x, rect.maxX - 1)
+            next.origin.x = left
+            next.size.width = rect.maxX - left
+            next.size.height = max(1, point.y - rect.minY)
         case .top:
-            next.size.height = point.y - rect.minY
+            next.size.height = max(1, point.y - rect.minY)
         case .topRight:
-            next.size.width = point.x - rect.minX
-            next.size.height = point.y - rect.minY
+            next.size.width = max(1, point.x - rect.minX)
+            next.size.height = max(1, point.y - rect.minY)
         case .right:
-            next.size.width = point.x - rect.minX
+            next.size.width = max(1, point.x - rect.minX)
         case .bottomRight:
-            next.size.width = point.x - rect.minX
-            next.origin.y = point.y
-            next.size.height = rect.maxY - point.y
+            next.size.width = max(1, point.x - rect.minX)
+            let bottom = min(point.y, rect.maxY - 1)
+            next.origin.y = bottom
+            next.size.height = rect.maxY - bottom
         case .bottom:
-            next.origin.y = point.y
-            next.size.height = rect.maxY - point.y
+            let bottom = min(point.y, rect.maxY - 1)
+            next.origin.y = bottom
+            next.size.height = rect.maxY - bottom
         case .bottomLeft:
-            next.origin.x = point.x
-            next.size.width = rect.maxX - point.x
-            next.origin.y = point.y
-            next.size.height = rect.maxY - point.y
+            let left = min(point.x, rect.maxX - 1)
+            next.origin.x = left
+            next.size.width = rect.maxX - left
+            let bottom = min(point.y, rect.maxY - 1)
+            next.origin.y = bottom
+            next.size.height = rect.maxY - bottom
         case .left:
-            next.origin.x = point.x
-            next.size.width = rect.maxX - point.x
-        }
-        if next.width < 1 {
-            next.size.width = 1
-        }
-        if next.height < 1 {
-            next.size.height = 1
+            let left = min(point.x, rect.maxX - 1)
+            next.origin.x = left
+            next.size.width = rect.maxX - left
         }
         return next
     }

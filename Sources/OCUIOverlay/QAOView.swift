@@ -78,7 +78,11 @@ public struct QAOCardView: View {
     /// Compact cards reserve full-size action hit targets. The thumbnail
     /// gives up width first, so adding Trash cannot enlarge the panel.
     private var thumbnailWidth: Double {
-        let count = item.autoSaved ? 6.0 : 5.0
+        Self.thumbnailWidth(cardWidth: cardWidth, isMovie: item.isMovie, autoSaved: item.autoSaved)
+    }
+
+    static func thumbnailWidth(cardWidth: Double, isMovie: Bool, autoSaved: Bool) -> Double {
+        let count = isMovie ? (autoSaved ? 7.0 : 6.0) : (autoSaved ? 6.0 : 5.0)
         let buttons = count * OCDesignTokens.Geometry.hitTarget + (count - 1) * OCDesignTokens.Geometry.paddingXS
         let padding = OCDesignTokens.Geometry.paddingS * 5
         return min(OCDesignTokens.QAO.thumbnailWidth, max(cardWidth - buttons - padding, 1))

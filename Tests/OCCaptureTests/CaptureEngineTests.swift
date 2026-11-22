@@ -92,6 +92,16 @@ import Testing
         #expect(kept.width == 64)
     }
 
+    @Test func downscaleOddPixelsFillsIntegerBoundsWithoutTransparentBorder() throws {
+        let odd = try #require(
+            SyntheticCaptureImage.solid(width: 65, height: 65, red: 0.2, green: 0.6, blue: 0.8, alpha: 1))
+        let result = CaptureColor.downscaleTo1x(odd, sourceScale: .retina)
+        #expect(result.width == 33)
+        #expect(result.height == 33)
+        let edgePixel = try #require(SyntheticCaptureImage.pixel(result, pointX: 32, pointY: 32))
+        #expect(edgePixel.alpha == 255)
+    }
+
     @Test func tonemapLeavesSDRUntouched() throws {
         let card = try #require(SyntheticCaptureImage.quadrantCard())
         let result = CaptureColor.tonemapToSDR(card)

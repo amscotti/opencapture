@@ -10,6 +10,10 @@ private final class RenameRecorder: @unchecked Sendable {
     var renamed: [(HistoryEntry, String)] = []
 }
 
+private final class RefreshCounter: @unchecked Sendable {
+    var didReload = false
+}
+
 private func entry(
     name: String, kind: HistoryItemKind = .screenshot, capturedAt: Date = Date()
 ) -> HistoryEntry {
@@ -123,17 +127,35 @@ private func entry(
         #expect(model.renamingID == nil)
     }
 
-    @Test @MainActor func renameActionReceivesTrimmedName() async {
+    @Test @MainActor func commitRenameTrimsWhitespaceAndRefreshes() async {
         let recorder = RenameRecorder()
+        let refreshed = RefreshCounter()
+        let target = entry(name: "old")
+        let renamedEntry = entry(name: "new")
         let model = HistoryBrowserModel(
             actions: HistoryBrowserActions(
-                rename: { recorder.renamed.append(($0, $1)) }
+                reload: {
+                    refreshed.didReload = true
+                    return [renamedEntry]
+                },
+                rename: { entry, name in
+                    recorder.renamed.append((entry, name))
+                }
             ))
-        let target = entry(name: "old")
-        await model.actions.rename(target, "new")
+        model.entries = [target]
+        model.beginRename(target)
+        model.renameText = "  new \n"
+        model.commitRename()
+        #expect(model.renamingID == nil)
+        for _ in 0..<100
+        where recorder.renamed.isEmpty || !refreshed.didReload || model.entries.first?.displayName != "new" {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
         #expect(recorder.renamed.count == 1)
         #expect(recorder.renamed.first?.0.id == target.id)
         #expect(recorder.renamed.first?.1 == "new")
+        #expect(refreshed.didReload)
+        #expect(model.entries.first?.displayName == "new")
     }
 
     @Test @MainActor func renameIgnoresEmptyAndUnchanged() {
@@ -167,6 +189,41 @@ private func entry(
         await model.refresh()
         #expect(model.entries.map { $0.displayName } == ["kept"])
         #expect(model.selection == [kept.id])
+        #expect(model.storage.itemCount == 1)
+        #expect(model.storage.totalBytes == kept.byteCount)
+    }
+
+    @Test @MainActor func refreshUsesLoadStorageAndClearsCacheAndRename() async {
+        let report = HistoryStorageReport(itemCount: 3, totalBytes: 9876, oldestCapturedAt: Date())
+        let item = entry(name: "studio-cut", kind: .studio)
+        let model = HistoryBrowserModel(
+            actions: HistoryBrowserActions(
+                reload: { [item] },
+                loadThumbnail: { _ in
+                    await MainActor.run { NSImage(size: NSSize(width: 8, height: 8)) }
+                },
+                loadStorage: { report }
+            ))
+        model.beginRename(item)
+        #expect(model.renamingID == item.id)
+        model.cancelRename()
+        #expect(model.renamingID == nil && model.renameText.isEmpty)
+        await model.refresh()
+        #expect(model.storage == report)
+        #expect(HistoryFilterKind.studios.matches(item))
+        await model.loadThumbnail(id: item.id)
+        #expect(model.thumbnails[item.id] != nil)
+        model.clearThumbnailCache()
+        #expect(model.thumbnails.isEmpty)
+    }
+
+    @Test func sectionsAssignUniqueIDs() {
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let sections = HistorySections.group([
+            entry(name: "a", capturedAt: baseDate),
+            entry(name: "b", capturedAt: baseDate.addingTimeInterval(-86_400 * 10)),
+        ])
+        #expect(Set(sections.map(\.id)).count == sections.count)
     }
 
     @Test func catalogCoversEveryKey() throws {

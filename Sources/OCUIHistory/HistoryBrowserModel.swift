@@ -35,29 +35,53 @@ public enum HistoryFilterKind: String, Sendable, Hashable, Equatable, CaseIterab
 }
 
 /// One date section in the browser grid.
-public struct HistorySection: Sendable, Equatable {
+public struct HistorySection: Identifiable, Sendable, Equatable {
+    public let id: String
     public let title: String
     public let entries: [HistoryEntry]
 
-    public init(title: String, entries: [HistoryEntry]) {
+    public init(id: String? = nil, title: String, entries: [HistoryEntry]) {
+        self.id = id ?? title
         self.title = title
         self.entries = entries
     }
 }
 
 public enum HistorySections {
+    private final class FormatterCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var formatters: [String: DateFormatter] = [:]
+
+        func format(_ date: Date, calendar: Calendar) -> String {
+            let key = "\(calendar.identifier)|\(calendar.timeZone.identifier)|\(calendar.locale?.identifier ?? "")"
+            lock.lock()
+            defer { lock.unlock() }
+            let formatter: DateFormatter
+            if let existing = formatters[key] {
+                formatter = existing
+            } else {
+                let created = DateFormatter()
+                created.calendar = calendar
+                created.dateStyle = .long
+                created.timeStyle = .none
+                formatters[key] = created
+                formatter = created
+            }
+            return formatter.string(from: date)
+        }
+    }
+
+    private static let formatterCache = FormatterCache()
+
     /// Groups newest-first entries under Today / Yesterday / date
     /// titles. Pure over the injected calendar and clock for tests.
-    /// One shared formatter builds every date title (a `DateFormatter`
-    /// per entry cost ~1000 allocations per body evaluation).
+    /// Uses a cached formatter per calendar configuration.
     public static func group(
         _ entries: [HistoryEntry], calendar: Calendar = .current, now: Date = Date()
     ) -> [HistorySection] {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.dateStyle = .long
-        formatter.timeStyle = .none
-        return group(entries, calendar: calendar, now: now, dateTitle: { formatter.string(from: $0) })
+        group(
+            entries, calendar: calendar, now: now,
+            dateTitle: { formatterCache.format($0, calendar: calendar) })
     }
 
     static func group(
@@ -69,7 +93,8 @@ public enum HistorySections {
         var current: [HistoryEntry] = []
         func flush() {
             if let title = currentTitle, !current.isEmpty {
-                sections.append(HistorySection(title: title, entries: current))
+                let sectionID = "\(sections.count)-\(title)"
+                sections.append(HistorySection(id: sectionID, title: title, entries: current))
             }
             current = []
         }
@@ -115,6 +140,7 @@ public struct HistoryBrowserActions: Sendable {
     public var deleteEntries: @Sendable ([HistoryEntry]) async -> Void
     public var clear: @Sendable () async -> Void
     public var openMovie: @Sendable (HistoryEntry) -> Void
+    public var loadStorage: (@Sendable () async -> HistoryStorageReport)?
 
     public init(
         reload: @escaping @Sendable () async -> [HistoryEntry] = { [] },
@@ -128,7 +154,8 @@ public struct HistoryBrowserActions: Sendable {
         rename: @escaping @Sendable (HistoryEntry, String) async -> Void = { _, _ in },
         deleteEntries: @escaping @Sendable ([HistoryEntry]) async -> Void = { _ in },
         clear: @escaping @Sendable () async -> Void = {},
-        openMovie: @escaping @Sendable (HistoryEntry) -> Void = { _ in }
+        openMovie: @escaping @Sendable (HistoryEntry) -> Void = { _ in },
+        loadStorage: (@Sendable () async -> HistoryStorageReport)? = nil
     ) {
         self.reload = reload
         self.loadThumbnail = loadThumbnail
@@ -142,6 +169,7 @@ public struct HistoryBrowserActions: Sendable {
         self.deleteEntries = deleteEntries
         self.clear = clear
         self.openMovie = openMovie
+        self.loadStorage = loadStorage
     }
 }
 
@@ -201,10 +229,11 @@ public final class HistoryBrowserModel {
         entries.filter { selection.contains($0.id) }
     }
 
-    /// Reloads entries from the store and drops selection/rename state
-    /// for entries that no longer exist.
+    /// Reloads entries from the store, refreshes storage accounting, and
+    /// drops selection/rename state for entries that no longer exist.
     public func refresh() async {
         invalidateThumbnailLoads()
+        let previousEntries = entries
         entries = await actions.reload()
         let ids = Set(entries.map { $0.id })
         selection.formIntersection(ids)
@@ -216,6 +245,33 @@ public final class HistoryBrowserModel {
         }
         thumbnailAccessOrder.removeAll { !ids.contains($0) }
         updateFilteredSelection()
+        if let loadStorage = actions.loadStorage {
+            storage = await loadStorage()
+        } else {
+            let previousTotal = storage.totalBytes
+            let removedBytes =
+                previousEntries
+                .filter { !ids.contains($0.id) }
+                .reduce(0) { $0 + max($1.byteCount, 0) }
+            let totalBytes: Int
+            if entries.isEmpty {
+                totalBytes = 0
+            } else if previousTotal > 0 {
+                totalBytes = max(0, previousTotal - removedBytes)
+            } else {
+                totalBytes = entries.reduce(0) { $0 + max($1.byteCount, 0) }
+            }
+            storage = HistoryStorageReport(
+                itemCount: entries.count,
+                totalBytes: totalBytes,
+                oldestCapturedAt: entries.last?.capturedAt)
+        }
+    }
+
+    public func clearThumbnailCache() {
+        invalidateThumbnailLoads()
+        thumbnails.removeAll()
+        thumbnailAccessOrder.removeAll()
     }
 
     /// Click selection: plain click selects one, Command toggles,
@@ -252,6 +308,11 @@ public final class HistoryBrowserModel {
     public func beginRename(_ entry: HistoryEntry) {
         renamingID = entry.id
         renameText = entry.displayName
+    }
+
+    public func cancelRename() {
+        renamingID = nil
+        renameText = ""
     }
 
     public func commitRename() {

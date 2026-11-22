@@ -26,11 +26,14 @@ public final class FileDragSourceView: NSView, NSDraggingSource {
     public override func mouseDragged(with event: NSEvent) {
         guard transfer == nil, let pressPoint, let previewImage else { return }
         let point = convert(event.locationInWindow, from: nil)
-        guard hypot(point.x - pressPoint.x, point.y - pressPoint.y) >= 3,
-            let prepared = onPrepare?()
-        else { return }
-        transfer = prepared
+        guard hypot(point.x - pressPoint.x, point.y - pressPoint.y) >= 3 else {
+            return
+        }
         self.pressPoint = nil
+        guard let prepared = onPrepare?() else {
+            return
+        }
+        transfer = prepared
         let item = NSDraggingItem(pasteboardWriter: prepared.makePasteboardWriter())
         item.setDraggingFrame(bounds, contents: previewImage)
         beginDraggingSession(with: [item], event: event, source: self)
