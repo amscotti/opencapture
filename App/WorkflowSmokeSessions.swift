@@ -168,7 +168,8 @@
         }
 
         static func wait(until predicate: () -> Bool) async -> Bool {
-            for _ in 0..<150 {
+            // Up to 10s so cold Media/CIContext work passes even under coverage instrumentation.
+            for _ in 0..<500 {
                 if predicate() { return true }
                 try? await Task.sleep(for: .milliseconds(20))
             }

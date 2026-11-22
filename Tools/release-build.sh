@@ -17,26 +17,29 @@ VERSION="$(grep -m1 'MARKETING_VERSION' project.yml | sed -n 's/.*: //p' | tr -d
 BUILD_DIR="$ROOT/build/release"
 mkdir -p "$BUILD_DIR"
 
+rm -rf "$ROOT/build/DerivedData/Build/Products/Release"
+
 xcodebuild \
   -project OpenCapture.xcodeproj \
   -scheme OpenCapture \
   -configuration Release \
-  -destination 'platform=macOS' \
+  -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$ROOT/build/DerivedData" \
+  ARCHS=arm64 \
   build | xcbeautify
 
 APP_PATH="$(xcodebuild \
   -project OpenCapture.xcodeproj \
   -scheme OpenCapture \
   -configuration Release \
-  -destination 'platform=macOS' \
+  -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$ROOT/build/DerivedData" \
   -showBuildSettings 2>/dev/null \
   | sed -n 's/^ *BUILT_PRODUCTS_DIR = //p' | head -1)/$(xcodebuild \
   -project OpenCapture.xcodeproj \
   -scheme OpenCapture \
   -configuration Release \
-  -destination 'platform=macOS' \
+  -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$ROOT/build/DerivedData" \
   -showBuildSettings 2>/dev/null \
   | sed -n 's/^ *FULL_PRODUCT_NAME = //p' | head -1)"

@@ -31,7 +31,7 @@ run = """
 set -euo pipefail
 swift build -Xswiftc -warnings-as-errors
 xcodebuild -project OpenCapture.xcodeproj -scheme OpenCapture -configuration Debug \\
-  -destination 'platform=macOS' -derivedDataPath build/DerivedData \\
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData \\
   CODE_SIGNING_ALLOWED=NO build 2>&1 | xcbeautify
 """
 

@@ -128,10 +128,12 @@ public actor StudioPreviewService {
     public nonisolated static func frameAt(
         url: URL, time: Double, maximumSize: CGSize = .zero
     ) -> CGImage? {
-        let generator = PreviewGeneratorPool.shared.generator(for: url, maximumSize: maximumSize)
+        let entry = PreviewGeneratorPool.shared.entry(for: url, maximumSize: maximumSize)
         var actual = CMTime.zero
-        return try? generator.copyCGImage(
-            at: CMTime(seconds: time, preferredTimescale: 600), actualTime: &actual)
+        return entry.lock.withLock {
+            try? entry.generator.copyCGImage(
+                at: CMTime(seconds: time, preferredTimescale: 600), actualTime: &actual)
+        }
     }
 
     private func cacheKey(document: StudioProjectDocument, time: Double) -> String {
@@ -144,26 +146,39 @@ public actor StudioPreviewService {
 
 /// Thread-safe bounded LRU cache of `AVAssetImageGenerator` instances so
 /// repeated scrub/preview reads avoid recreating decoders every frame.
+/// Each entry owns an `NSLock` because `AVAssetImageGenerator.copyCGImage`
+/// is not safe to invoke concurrently on one instance.
 private final class PreviewGeneratorPool: @unchecked Sendable {
     static let shared = PreviewGeneratorPool()
 
-    private struct Key: Hashable {
+    struct Key: Hashable {
         let path: String
         let width: Int
         let height: Int
     }
 
+    final class Entry: @unchecked Sendable {
+        let key: Key
+        let generator: AVAssetImageGenerator
+        let lock = NSLock()
+
+        init(key: Key, generator: AVAssetImageGenerator) {
+            self.key = key
+            self.generator = generator
+        }
+    }
+
     private let lock = NSLock()
-    private var entries: [(key: Key, generator: AVAssetImageGenerator)] = []
+    private var entries: [Entry] = []
     private let limit = 8
 
-    func generator(for url: URL, maximumSize: CGSize) -> AVAssetImageGenerator {
+    func entry(for url: URL, maximumSize: CGSize) -> Entry {
         let key = Key(path: url.path, width: Int(maximumSize.width), height: Int(maximumSize.height))
         return lock.withLock {
             if let index = entries.firstIndex(where: { $0.key == key }) {
-                let entry = entries.remove(at: index)
-                entries.append(entry)
-                return entry.generator
+                let existing = entries.remove(at: index)
+                entries.append(existing)
+                return existing
             }
             let asset = AVURLAsset(url: url)
             let generator = AVAssetImageGenerator(asset: asset)
@@ -173,11 +188,12 @@ private final class PreviewGeneratorPool: @unchecked Sendable {
             if maximumSize.width > 0, maximumSize.height > 0 {
                 generator.maximumSize = maximumSize
             }
-            entries.append((key: key, generator: generator))
+            let created = Entry(key: key, generator: generator)
+            entries.append(created)
             if entries.count > limit {
                 entries.removeFirst(entries.count - limit)
             }
-            return generator
+            return created
         }
     }
 }

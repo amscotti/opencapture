@@ -28,9 +28,17 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     config = tomllib.loads((root / "mise.toml").read_text())
     command = shlex.split(config["tasks"]["test"]["run"])
-    golden = shlex.split(config["tasks"]["test-golden"]["run"])
-    index = command.index("--filter") + 1
-    command[index] = f"({command[index]})|({golden[golden.index('--filter') + 1]})"
+    if "--filter" in command:
+        golden = shlex.split(config["tasks"]["test-golden"]["run"])
+        index = command.index("--filter") + 1
+        command[index] = f"({command[index]})|({golden[golden.index('--filter') + 1]})"
+    elif "--skip" in command:
+        index = command.index("--skip") + 1
+        skip_tokens = [tok for tok in command[index].split("|") if "golden" not in tok.lower()]
+        if skip_tokens:
+            command[index] = "|".join(skip_tokens)
+        else:
+            del command[index - 1 : index + 1]
     command.extend(["--enable-code-coverage", "--scratch-path", str(scratch)])
     run(command, root)
     exported = pathlib.Path(subprocess.check_output(

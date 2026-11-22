@@ -19,7 +19,7 @@ if command -v xcbeautify >/dev/null 2>&1; then
     -project OpenCapture.xcodeproj \
     -scheme OpenCapture \
     -configuration Debug \
-    -destination 'platform=macOS' \
+    -destination 'platform=macOS,arch=arm64' \
     -derivedDataPath "$ROOT/build/DerivedData" \
     build | xcbeautify
 else
@@ -27,7 +27,7 @@ else
     -project OpenCapture.xcodeproj \
     -scheme OpenCapture \
     -configuration Debug \
-    -destination 'platform=macOS' \
+    -destination 'platform=macOS,arch=arm64' \
     -derivedDataPath "$ROOT/build/DerivedData" \
     build
 fi
@@ -36,14 +36,14 @@ APP_PATH="$(xcodebuild \
   -project OpenCapture.xcodeproj \
   -scheme OpenCapture \
   -configuration Debug \
-  -destination 'platform=macOS' \
+  -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$ROOT/build/DerivedData" \
   -showBuildSettings 2>/dev/null \
   | sed -n 's/^ *BUILT_PRODUCTS_DIR = //p' | head -1)/$(xcodebuild \
   -project OpenCapture.xcodeproj \
   -scheme OpenCapture \
   -configuration Debug \
-  -destination 'platform=macOS' \
+  -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$ROOT/build/DerivedData" \
   -showBuildSettings 2>/dev/null \
   | sed -n 's/^ *FULL_PRODUCT_NAME = //p' | head -1)"
