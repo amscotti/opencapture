@@ -430,6 +430,10 @@ import UniformTypeIdentifiers
                 "presetId": .string("landscape-1080p"),
             ])
         #expect(!exportResult.isError)
+        let exportJSON = try Self.decodeJSON(exportResult)
+        #expect(exportJSON["width"]?.intValue == 1920)
+        #expect(exportJSON["height"]?.intValue == 1080)
+        #expect((exportJSON["byteCount"]?.intValue ?? 0) > 1000)
         #expect(FileManager.default.fileExists(atPath: mp4URL.path))
     }
 }

@@ -382,16 +382,20 @@ public struct StudioExportVideoTool: MCPToolHandler {
                     logger.note("tool=studio_export_video progress=\(String(format: "%.2f", fraction))")
                 }
             })
-        let duration = StudioTimeMap.duration(segments: StudioTimeMap.normalized(revision.document.segments))
-        let canvas = StudioExportSizing.canvasSize(
+        let probed = try? await MovieProbe.probe(url: outputURL)
+        let fallbackDuration = StudioTimeMap.duration(segments: StudioTimeMap.normalized(revision.document.segments))
+        let fallbackCanvas = StudioExportSizing.canvasSize(
             preset: preset, sourceWidth: revision.document.source.width, sourceHeight: revision.document.source.height)
+        let fallbackBytes =
+            ((try? FileManager.default.attributesOfItem(atPath: outputURL.path))?[.size] as? Int64) ?? 0
         return .json(
             .object([
                 "outputPath": .string(outputURL.path),
                 "presetId": .string(preset.id),
-                "durationSeconds": .number(duration),
-                "width": .integer(Int64(canvas.0)),
-                "height": .integer(Int64(canvas.1)),
+                "durationSeconds": .number(probed?.durationSeconds ?? fallbackDuration),
+                "width": .integer(Int64(probed?.pixelWidth ?? fallbackCanvas.0)),
+                "height": .integer(Int64(probed?.pixelHeight ?? fallbackCanvas.1)),
+                "byteCount": .integer(probed.map { Int64($0.byteCount) } ?? fallbackBytes),
             ]))
     }
 }

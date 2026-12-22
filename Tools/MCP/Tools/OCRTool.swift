@@ -13,7 +13,8 @@ public struct OCRTool: MCPToolHandler {
     public var definition: MCPToolDefinition {
         MCPToolDefinition(
             name: "ocr_image",
-            description: "Recognizes text in a local image using Apple Vision (headless, no TCC required).",
+            description:
+                "Recognizes text in a local image using Apple Vision (headless, no TCC required). Returns normalized top-left boundingBox (0...1) and top-left pixelBox ready for annotate_image.",
             inputSchema: .object([
                 "type": .string("object"),
                 "required": .array([.string("inputPath")]),
@@ -52,21 +53,34 @@ public struct OCRTool: MCPToolHandler {
         let recognizer = VisionTextRecognizer(
             level: level, languages: languages, minimumConfidence: Float(minimumConfidence))
         let recognized = try await recognizer.recognize(image)
+        let imageWidth = Double(image.width)
+        let imageHeight = Double(image.height)
         let blocks: [JSONRPCValue] = recognized.blocks.map { block in
-            .object([
+            let nx = Double(block.bounds.origin.x)
+            let ny = Double(block.bounds.origin.y)
+            let nw = Double(block.bounds.size.width)
+            let nh = Double(block.bounds.size.height)
+            return .object([
                 "text": .string(block.text),
                 "confidence": .number(Double(block.confidence)),
                 "boundingBox": .object([
-                    "x": .number(Double(block.bounds.origin.x)),
-                    "y": .number(Double(block.bounds.origin.y)),
-                    "width": .number(Double(block.bounds.size.width)),
-                    "height": .number(Double(block.bounds.size.height)),
+                    "x": .number(nx),
+                    "y": .number(ny),
+                    "width": .number(nw),
+                    "height": .number(nh),
+                ]),
+                "pixelBox": .object([
+                    "x": .number((nx * imageWidth).rounded()),
+                    "y": .number((ny * imageHeight).rounded()),
+                    "width": .number((nw * imageWidth).rounded()),
+                    "height": .number((nh * imageHeight).rounded()),
                 ]),
             ])
         }
         return .json(
             .object([
                 "text": .string(recognized.fullText(keepLineBreaks: true)),
+                "coordinateSpace": .string("normalizedTopLeft"),
                 "blocks": .array(blocks),
                 "pixelWidth": .integer(Int64(image.width)),
                 "pixelHeight": .integer(Int64(image.height)),

@@ -110,6 +110,8 @@ import UniformTypeIdentifiers
         ])
         #expect(!ocrResult.isError)
         #expect(ocrResult.text.uppercased().contains("HELLO"))
+        #expect(ocrResult.text.contains("normalizedTopLeft"))
+        #expect(ocrResult.text.contains("pixelBox"))
 
         let projectURL = workspace.fileURL(named: "edited.ocproj")
         let annotatedPNG = workspace.fileURL(named: "annotated.png")

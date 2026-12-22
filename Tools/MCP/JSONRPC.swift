@@ -235,10 +235,33 @@ public struct MCPToolResult: Sendable, Equatable {
         return .json(
             .object([
                 "code": .string(error.code.rawValue),
-                "message": .string(message ?? error.code.rawValue),
+                "message": .string(message ?? defaultMessage(for: error.code)),
                 "details": .object(details),
             ]),
             isError: true)
+    }
+
+    private static func defaultMessage(for code: OCError.Code) -> String {
+        switch code {
+        case .fileNotFound:
+            return "File not found."
+        case .capturePermissionDenied:
+            return "Screen Recording permission is denied for the calling process."
+        case .encoderUnavailable:
+            return "Encoder unavailable for the requested format; use png, jpeg, or heic."
+        case .annotationInvalid:
+            return "Annotation document could not be rendered."
+        case .historyCorrupt:
+            return "History index is missing, unreadable, or an unsupported version; see details.reason."
+        case .studioRenderFailed:
+            return "Studio frame or video render failed; see details.reason."
+        case .studioExportCancelled:
+            return "Studio export was cancelled."
+        case .studioExportFailed:
+            return "Studio export failed; see details.stage."
+        default:
+            return code.rawValue
+        }
     }
 
     public func toJSONValue() -> JSONRPCValue {
