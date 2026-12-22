@@ -56,7 +56,10 @@ final class StudioDocumentController {
     }
 
     /// Creates a project from a retained source bundle and opens it.
-    func openBundle(_ url: URL, filename: String) async {
+    /// Returns true only when the bundle was safely imported into a
+    /// workspace package.
+    @discardableResult
+    func openBundle(_ url: URL, filename: String) async -> Bool {
         do {
             try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
             let package = uniquePackageURL(
@@ -64,10 +67,13 @@ final class StudioDocumentController {
             let loaded = try await StudioStore.createFromBundle(bundleURL: url, packageURL: package)
             unsavedWorkspaces.insert(loaded.packageURL.path)
             present(loaded: loaded, name: package.deletingPathExtension().lastPathComponent)
+            return true
         } catch let error as OCError {
             onOpenError?(error)
+            return false
         } catch {
             onOpenError?(OCError(code: .projectCorrupt, details: ["url": url.lastPathComponent]))
+            return false
         }
     }
 
@@ -194,8 +200,13 @@ final class StudioDocumentController {
         }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("studio-clip-\(UUID().uuidString).m4a")
-        try await AudioMixer.mixWindow(plan: plan, start: time, duration: 30, outputURL: url)
-        return url
+        do {
+            try await AudioMixer.mixWindow(plan: plan, start: time, duration: 30, outputURL: url)
+            return url
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
     }
 
     private func uniquePackageURL(basename: String) -> URL {

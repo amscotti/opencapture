@@ -265,9 +265,14 @@ extension SessionController {
                     prefs: snapshot.recording, target: .display(index: 0, name: nil))
                 await deliverRecording(finished, selection: selection)
             } catch {
-                await studioDocuments?.openBundle(
+                guard let studioDocuments else {
+                    continue
+                }
+                if await studioDocuments.openBundle(
                     bundleURL, filename: bundleURL.deletingPathExtension().lastPathComponent)
-                try? FileManager.default.removeItem(at: bundleURL)
+                {
+                    try? FileManager.default.removeItem(at: bundleURL)
+                }
             }
         }
     }
