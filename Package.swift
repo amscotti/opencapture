@@ -85,6 +85,17 @@ let package = Package(
             ],
             path: "Tools/Benchmark"
         ),
+        .executableTarget(
+            name: "opencapture-mcp",
+            dependencies: [
+                "OCCore", "OCPlatform", "OCSettings",
+                "OCText", "OCBackground", "OCAnnotation",
+                "OCExport", "OCScroll", "OCCapture",
+                "OCRecording", "OCStudio", "OCHistory",
+            ],
+            path: "Tools/MCP",
+            exclude: ["README.md"]
+        ),
         .target(
             name: "OCPlatform",
             dependencies: ["OCCore"],
@@ -269,6 +280,18 @@ let package = Package(
             ],
             path: "Tests/GoldenTests",
             resources: [.process("References")]
+        ),
+        .testTarget(
+            name: "MCPTests",
+            dependencies: [
+                "opencapture-mcp",
+                "OCCore", "OCPlatform", "OCSettings",
+                "OCText", "OCBackground", "OCAnnotation",
+                "OCExport", "OCScroll", "OCCapture",
+                "OCRecording", "OCStudio", "OCHistory",
+                "TestSupport",
+            ],
+            path: "Tests/MCPTests"
         ),
     ],
     swiftLanguageModes: [.v6]
