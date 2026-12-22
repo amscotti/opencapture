@@ -5,6 +5,15 @@ import Foundation
 /// retained tracks, plus a stereo→mono downmix switch. Sources that
 /// were disabled at capture time have no controls — editing cannot
 /// recover audio that was never recorded.
+/// Audio behavior when a segment's playback rate is not 1x.
+public enum StudioAudioSpeedMode: String, Sendable, Hashable, Equatable, Codable {
+    /// Pitch-preserving time-stretch via `AVAudioUnitTimePitch` for `[0.5x, 4.0x]`;
+    /// falls back to silence outside that range.
+    case timePitch
+    /// Emits exact-length silence for any segment whose rate != 1x.
+    case mute
+}
+
 public struct StudioAudioMix: Sendable, Hashable, Equatable, Codable {
     public var micMuted: Bool
     public var micGain: Double
@@ -15,6 +24,8 @@ public struct StudioAudioMix: Sendable, Hashable, Equatable, Codable {
     public var mixedGain: Double
     /// True downmixes the final mix to one channel.
     public var mono: Bool
+    /// How audio adapts for non-1x speed segments (default pitch-preserving).
+    public var speedMode: StudioAudioSpeedMode
 
     public init(
         micMuted: Bool = false,
@@ -23,7 +34,8 @@ public struct StudioAudioMix: Sendable, Hashable, Equatable, Codable {
         systemGain: Double = 1,
         mixedMuted: Bool = false,
         mixedGain: Double = 1,
-        mono: Bool = false
+        mono: Bool = false,
+        speedMode: StudioAudioSpeedMode = .timePitch
     ) {
         self.micMuted = micMuted
         self.micGain = micGain
@@ -32,6 +44,7 @@ public struct StudioAudioMix: Sendable, Hashable, Equatable, Codable {
         self.mixedMuted = mixedMuted
         self.mixedGain = mixedGain
         self.mono = mono
+        self.speedMode = speedMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -44,6 +57,7 @@ public struct StudioAudioMix: Sendable, Hashable, Equatable, Codable {
         mixedMuted = try container.decodeIfPresent(Bool.self, forKey: .mixedMuted) ?? defaults.mixedMuted
         mixedGain = try container.decodeIfPresent(Double.self, forKey: .mixedGain) ?? defaults.mixedGain
         mono = try container.decodeIfPresent(Bool.self, forKey: .mono) ?? defaults.mono
+        speedMode = try container.decodeIfPresent(StudioAudioSpeedMode.self, forKey: .speedMode) ?? defaults.speedMode
     }
 }
 

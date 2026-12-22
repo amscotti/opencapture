@@ -82,9 +82,11 @@ public enum StudioRenderGraph {
             return nil
         }
         let frameRate = max(inputs.document.source.frameRate, 1)
+        // Motion-blur shutter window stays in source time so playback
+        // speed changes never distort physical exposure.
         let offsets = MotionBlur.sampleOffsets(
-            time: inputs.timelineTime,
-            segmentStart: StudioTimeMap.timelineTime(at: segment.sourceStart, segments: segments) ?? 0,
+            time: sourceTime,
+            segmentStart: segment.sourceStart,
             frameInterval: 1 / frameRate,
             settings: inputs.document.blur)
         let needsPostScale = postScale.map { $0 < 1 && $0 > 0 } ?? false
@@ -124,11 +126,16 @@ public enum StudioRenderGraph {
                     journal: inputs.journal, at: overlayTime)
             }
         }
-        return renderFullCI(inputs: inputs, segments: segments, offsets: offsets, postScale: postScale)
+        return renderFullCI(
+            inputs: inputs, sourceTime: sourceTime, segments: segments, offsets: offsets, postScale: postScale)
     }
 
     private static func renderFullCI(
-        inputs: StudioFrameInputs, segments: [StudioSegment], offsets: [Double], postScale: Double?
+        inputs: StudioFrameInputs,
+        sourceTime: Double,
+        segments: [StudioSegment],
+        offsets: [Double],
+        postScale: Double?
     ) -> CGImage? {
         let document = inputs.document
         let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -144,11 +151,10 @@ public enum StudioRenderGraph {
                     signature: OverlaySignature, image: CIImage
                 )?
             for offset in offsets {
-                let sampleTimeline = inputs.timelineTime + offset
-                guard
-                    let sampleSource = StudioTimeMap.sourceTime(at: sampleTimeline, segments: segments),
-                    let screen = inputs.screenFrame(sampleSource)
-                else {
+                let sampleSource = sourceTime + offset
+                let sampleTimeline =
+                    StudioTimeMap.timelineTime(at: sampleSource, segments: segments) ?? inputs.timelineTime
+                guard let screen = inputs.screenFrame(sampleSource) else {
                     continue
                 }
                 if contentWidth == 0 {

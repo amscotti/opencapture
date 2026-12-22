@@ -61,6 +61,16 @@
         }
       }
     },
+    "studio.a11y.segmentSpeed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segment playback speed"
+          }
+        }
+      }
+    },
     "studio.a11y.trimEnd": {
       "localizations": {
         "en": {
@@ -649,6 +659,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Split at playhead"
+          }
+        }
+      }
+    },
+    "studio.timeline.speed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback speed"
           }
         }
       }

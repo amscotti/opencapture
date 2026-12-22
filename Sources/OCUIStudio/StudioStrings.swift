@@ -94,6 +94,7 @@ public enum StudioStrings {
     public static var timelineSplit: String { text("studio.timeline.split") }
     public static var timelineCut: String { text("studio.timeline.cut") }
     public static var timelineTrim: String { text("studio.timeline.trim") }
+    public static var timelineSpeed: String { text("studio.timeline.speed") }
     public static var timelineZoomIn: String { text("studio.timeline.zoomIn") }
     public static var timelineZoomOut: String { text("studio.timeline.zoomOut") }
     public static var play: String { text("studio.transport.play") }
@@ -123,6 +124,7 @@ public enum StudioStrings {
     public static var a11yLoading: String { text("studio.a11y.loading") }
     public static var a11yPlayhead: String { text("studio.a11y.playhead") }
     public static var a11ySegment: String { text("studio.a11y.segment") }
+    public static var a11ySegmentSpeed: String { text("studio.a11y.segmentSpeed") }
     public static var a11yRail: String { text("studio.a11y.rail") }
     /// "Playback position %1$@ of %2$@" format (positional so
     /// localizations can reorder the two times).
@@ -152,7 +154,8 @@ public enum StudioStrings {
         "studio.audio.mic", "studio.audio.system", "studio.audio.mixed", "studio.audio.mute",
         "studio.audio.volume", "studio.audio.mono",
         "studio.blur.intensity",
-        "studio.timeline.split", "studio.timeline.cut", "studio.timeline.trim", "studio.timeline.zoomIn",
+        "studio.timeline.split", "studio.timeline.cut", "studio.timeline.trim", "studio.timeline.speed",
+        "studio.timeline.zoomIn",
         "studio.timeline.zoomOut", "studio.transport.shortcutSpace",
         "studio.transport.play", "studio.transport.pause", "studio.transport.stepBack", "studio.transport.stepForward",
         "studio.export.title", "studio.export.preset", "studio.export.destination", "studio.export.choose",
@@ -160,6 +163,7 @@ public enum StudioStrings {
         "studio.export.failed", "studio.export.continueEditing",
         "studio.empty.title", "studio.empty.message",
         "studio.a11y.preview", "studio.a11y.loading", "studio.a11y.playhead", "studio.a11y.segment",
+        "studio.a11y.segmentSpeed",
         "studio.a11y.rail", "studio.a11y.playbackPosition", "studio.a11y.trimStart", "studio.a11y.trimEnd",
     ]
 }

@@ -88,6 +88,82 @@ import Testing
         let capped = StudioTimeMap.trim([seg], id: seg.id, edge: .end, to: 99, minDuration: 0.5, maxDuration: 8)
         #expect(capped?[0].sourceEnd == 8)
     }
+
+    @Test func speedRatesMapDurationSourceAndTimelineAccurately() {
+        for rate in [0.25, 0.5, 1.0, 2.0, 4.0, 8.0] {
+            let seg = StudioSegment(sourceStart: 2, sourceEnd: 6, rate: rate)
+            #expect(abs(seg.sourceDuration - 4.0) < 0.000_001)
+            #expect(abs(seg.duration - 4.0 / rate) < 0.000_001)
+            let midTimeline = seg.duration / 2
+            let mappedSource = StudioTimeMap.sourceTime(at: midTimeline, segments: [seg])
+            #expect(abs((mappedSource ?? -1) - 4.0) < 0.000_001)
+            let roundTrip = mappedSource.flatMap { StudioTimeMap.timelineTime(at: $0, segments: [seg]) }
+            #expect(abs((roundTrip ?? -1) - midTimeline) < 0.000_001)
+            #expect(StudioTimeMap.sourceTime(at: seg.duration, segments: [seg]) == nil)
+        }
+    }
+
+    @Test func ratePreservedAcrossNormalizeCutSplitAndTrim() {
+        let initial = [StudioSegment(sourceStart: 0, sourceEnd: 10, rate: 2.0)]
+        let normalized = StudioTimeMap.normalized(initial)
+        #expect(normalized.first?.rate == 2.0)
+
+        let cut = StudioTimeMap.cut(initial, range: 4..<6)
+        #expect(cut.count == 2)
+        #expect(cut.allSatisfy { $0.rate == 2.0 })
+        #expect(abs(StudioTimeMap.duration(segments: cut) - 4.0) < 0.000_001)
+
+        let split = StudioTimeMap.split(initial, at: 3)
+        #expect(split?.count == 2)
+        #expect(split?.allSatisfy { $0.rate == 2.0 } == true)
+
+        let trimmed = StudioTimeMap.trim(initial, id: initial[0].id, edge: .end, to: 8)
+        #expect(trimmed?.first?.rate == 2.0)
+        #expect(abs((trimmed?.first?.duration ?? 0) - 4.0) < 0.000_001)
+    }
+
+    @Test func setRateRemapsZoomKeysToSameSourceMoment() {
+        let first = StudioSegment(sourceStart: 0, sourceEnd: 4, rate: 1.0)
+        let second = StudioSegment(sourceStart: 4, sourceEnd: 10, rate: 1.0)
+        let original = [first, second]
+        let updated = StudioTimeMap.setRate(original, id: first.id, rate: 2.0) ?? []
+        #expect(updated.count == 2)
+        #expect(updated[0].rate == 2.0)
+        #expect(abs(StudioTimeMap.duration(segments: updated) - 8.0) < 0.000_001)
+
+        let keys = [
+            StudioZoomKey(time: 2.0, centerX: 0.5, centerY: 0.5, scale: 2.0),
+            StudioZoomKey(time: 6.0, centerX: 0.3, centerY: 0.7, scale: 1.5),
+        ]
+        let remapped = StudioTimeMap.remapZoomKeys(keys, from: original, to: updated)
+        #expect(remapped.count == 2)
+        // Source 2.0 in first segment (2x) moves from timeline 2.0 -> 1.0.
+        #expect(abs(remapped[0].time - 1.0) < 0.000_001)
+        // Source 6.0 in second segment (1x after 2.0s first segment) moves from 6.0 -> 4.0.
+        #expect(abs(remapped[1].time - 4.0) < 0.000_001)
+    }
+
+    @Test func legacyV1DecodeDefaultsRateAndClampsHostileValues() throws {
+        let id = UUID()
+        let legacyJSON = Data(#"{"id":"\#(id.uuidString)","sourceStart":0,"sourceEnd":5}"#.utf8)
+        let legacy = try JSONDecoder().decode(StudioSegment.self, from: legacyJSON)
+        #expect(legacy.rate == 1.0)
+
+        let legacyAudio = try JSONDecoder().decode(StudioAudioMix.self, from: Data("{}".utf8))
+        #expect(legacyAudio.speedMode == .timePitch)
+
+        #expect(StudioSegment.clampRate(0) == StudioSegment.defaultRate)
+        #expect(StudioSegment.clampRate(-3) == StudioSegment.defaultRate)
+        #expect(StudioSegment.clampRate(.nan) == StudioSegment.defaultRate)
+        #expect(StudioSegment.clampRate(.infinity) == StudioSegment.defaultRate)
+        #expect(StudioSegment.clampRate(-.infinity) == StudioSegment.defaultRate)
+        #expect(StudioSegment.clampRate(0.1) == StudioSegment.minRate)
+        #expect(StudioSegment.clampRate(12) == StudioSegment.maxRate)
+
+        let hostileJSON = Data(#"{"id":"\#(id.uuidString)","sourceStart":0,"sourceEnd":5,"rate":-4}"#.utf8)
+        let hostile = try JSONDecoder().decode(StudioSegment.self, from: hostileJSON)
+        #expect(hostile.rate == StudioSegment.defaultRate)
+    }
 }
 
 // MARK: - Smart zoom

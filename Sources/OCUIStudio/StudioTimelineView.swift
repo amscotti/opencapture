@@ -31,6 +31,31 @@ public struct StudioTimelineView: View {
 
     // MARK: - Transport
 
+    public nonisolated static let speedPresets: [Double] = [0.25, 0.5, 1.0, 1.5, 2.0, 4.0, 8.0]
+
+    /// Converts a horizontal drag delta (in timeline points) to a
+    /// source-time trim delta for a segment with the given playback rate.
+    public nonisolated static func trimSourceDelta(
+        translationWidth: Double, pointsPerSecond: Double, rate: Double
+    ) -> Double {
+        guard pointsPerSecond > 0 else {
+            return 0
+        }
+        return (translationWidth / pointsPerSecond) * StudioSegment.clampRate(rate)
+    }
+
+    public nonisolated static func formatRate(_ rate: Double) -> String {
+        let clamped = StudioSegment.clampRate(rate)
+        if clamped == clamped.rounded() {
+            return "\(Int(clamped))×"
+        }
+        let roundedTwo = (clamped * 100).rounded() / 100
+        if roundedTwo * 10 == (roundedTwo * 10).rounded() {
+            return String(format: "%.1f×", roundedTwo)
+        }
+        return String(format: "%.2f×", roundedTwo)
+    }
+
     private var transportRow: some View {
         HStack(spacing: OCDesignTokens.Geometry.paddingS) {
             transportButton(
@@ -44,6 +69,7 @@ public struct StudioTimelineView: View {
                 action: { model.step(byFrames: 1) })
             StudioTimeReadout(current: model.playhead, total: model.timelineDuration)
             Spacer()
+            activeSegmentSpeedMenu
             Button(StudioStrings.timelineSplit) { model.splitAtPlayhead() }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -54,6 +80,39 @@ public struct StudioTimelineView: View {
                 .controlSize(.small)
                 .disabled(model.selection == nil)
             timelineZoomControls
+        }
+    }
+
+    private var activeSegment: StudioSegment? {
+        if let source = StudioTimeMap.sourceTime(at: model.playhead, segments: model.segments) {
+            return model.segments.first { source >= $0.sourceStart && source < $0.sourceEnd }
+        }
+        return model.segments.last
+    }
+
+    @ViewBuilder
+    private var activeSegmentSpeedMenu: some View {
+        if let segment = activeSegment {
+            Menu {
+                ForEach(Self.speedPresets, id: \.self) { preset in
+                    Button {
+                        model.setSegmentRate(id: segment.id, rate: preset)
+                    } label: {
+                        if abs(segment.rate - preset) < 0.001 {
+                            Label(Self.formatRate(preset), systemImage: "checkmark")
+                        } else {
+                            Text(Self.formatRate(preset))
+                        }
+                    }
+                }
+            } label: {
+                Text(Self.formatRate(segment.rate))
+                    .font(OCDesignTokens.Font.readout)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel(StudioStrings.a11ySegmentSpeed)
+            .help(StudioStrings.timelineSpeed)
         }
     }
 
@@ -189,6 +248,8 @@ public struct StudioTimelineView: View {
     private func segmentBlock(_ segment: StudioSegment, width: Double) -> some View {
         let start = timelineOffset(of: segment, width: width)
         let blockWidth = max(segment.duration * model.pointsPerSecond, 8)
+        let bodyWidth = max(blockWidth - 16, 1)
+        let isCustomRate = abs(segment.rate - 1.0) > 0.001
         return HStack(spacing: 0) {
             trimHandle(segment: segment, edge: .start, width: width)
             RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusS)
@@ -197,8 +258,27 @@ public struct StudioTimelineView: View {
                     RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusS)
                         .stroke(OCDesignTokens.Color.accentPrimary, lineWidth: 1)
                 }
-                .frame(width: max(blockWidth - 16, 1), height: 56)
+                .overlay(alignment: .topTrailing) {
+                    if isCustomRate, bodyWidth >= 34 {
+                        Text(Self.formatRate(segment.rate))
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(.thinMaterial)
+                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                            .padding(4)
+                    }
+                }
+                .frame(width: bodyWidth, height: 56)
                 .accessibilityLabel(StudioStrings.a11ySegment)
+                .accessibilityValue(isCustomRate ? Self.formatRate(segment.rate) : "")
+                .contextMenu {
+                    ForEach(Self.speedPresets, id: \.self) { preset in
+                        Button(Self.formatRate(preset)) {
+                            model.setSegmentRate(id: segment.id, rate: preset)
+                        }
+                    }
+                }
             trimHandle(segment: segment, edge: .end, width: width)
         }
         .offset(x: start)
@@ -222,7 +302,10 @@ public struct StudioTimelineView: View {
                             origin = edge == .start ? segment.sourceStart : segment.sourceEnd
                             trimDragOrigin = (dragKey, origin)
                         }
-                        let delta = value.translation.width / model.pointsPerSecond
+                        let delta = Self.trimSourceDelta(
+                            translationWidth: value.translation.width,
+                            pointsPerSecond: model.pointsPerSecond,
+                            rate: segment.rate)
                         model.trimSegment(
                             id: segment.id, edge: edge, to: origin + delta,
                             coalesceKey: "trim-\(dragKey)")

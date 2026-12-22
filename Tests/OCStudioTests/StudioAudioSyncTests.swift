@@ -125,4 +125,65 @@ import Testing
             #expect(maxPostMute > 0.1)
         }
     }
+
+    @Test func speedModeTimePitchAndMuteFallbackAndMicMuteRemap() async throws {
+        try await EncoderGate.run {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("studio-audio-speed-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let package = root.appendingPathComponent("speed.ocproj", isDirectory: true)
+            let sources = package.appendingPathComponent("sources", isDirectory: true)
+            try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+            try await writeAudioSyncFixture(sources: sources)
+
+            let source = StudioSource(
+                kind: .bundle,
+                files: StudioSourceFiles(
+                    screen: "screen.mp4", mic: ["mic-0.m4a"], micStarts: [0.3], journal: "events.json"),
+                width: 64, height: 64, duration: 1.2, frameRate: 30, screenStartOutput: 0.2)
+
+            // 2x timePitch: timeline duration halves (0.6s), mic starts at timeline 0.05s,
+            // mute span [0.7, 1.2] in output time maps to source [0.5, 1.0] -> timeline [0.25, 0.5].
+            let fastDoc = StudioProjectDocument(
+                source: source,
+                segments: [StudioSegment(sourceStart: 0, sourceEnd: 1.2, rate: 2.0)],
+                audio: StudioAudioMix(speedMode: .timePitch))
+            _ = try StudioStore.save(document: fastDoc, packageURL: package, appVersion: "0.1.0")
+            let fastRev = try StudioExportRevision.capture(document: fastDoc, packageURL: package)
+            let fastPlan = AudioMixPlan.build(revision: fastRev)
+            #expect(abs(fastPlan.timelineDuration - 0.6) < 0.001)
+            #expect(abs((fastPlan.inputs[0].ranges.first?.timelineStart ?? -1) - 0.05) < 0.01)
+            #expect(abs((fastPlan.inputs[0].ranges.first?.rate ?? -1) - 2.0) < 0.001)
+
+            // Before mute hole (timeline 0.05..0.24) should contain audible stretched signal.
+            let audibleChunk = try await AudioMixer.mixChunk(plan: fastPlan, start: 0.08, frames: 4800)
+            let maxAudible = audibleChunk.map { max(abs($0.0), abs($0.1)) }.max() ?? 0
+            #expect(maxAudible > 0.05)
+            // Inside remapped mute hole (timeline 0.30..0.40) should stay silent.
+            let mutedChunk = try await AudioMixer.mixChunk(plan: fastPlan, start: 0.30, frames: 4800)
+            let maxMuted = mutedChunk.map { max(abs($0.0), abs($0.1)) }.max() ?? 1
+            #expect(maxMuted < 0.001)
+
+            // Explicit speedMode == .mute produces exact-length silence.
+            var muteModeDoc = fastDoc
+            muteModeDoc.audio.speedMode = .mute
+            let mutePlan = AudioMixPlan.build(
+                revision: try StudioExportRevision.capture(document: muteModeDoc, packageURL: package))
+            let muteModeChunk = try await AudioMixer.mixChunk(plan: mutePlan, start: 0.08, frames: 4800)
+            let maxMuteMode = muteModeChunk.map { max(abs($0.0), abs($0.1)) }.max() ?? 1
+            #expect(maxMuteMode < 0.000_1)
+
+            // Out-of-range rate (8x > 4x) falls back to exact-length silence even in .timePitch mode.
+            let ultraFastDoc = StudioProjectDocument(
+                source: source,
+                segments: [StudioSegment(sourceStart: 0, sourceEnd: 1.2, rate: 8.0)],
+                audio: StudioAudioMix(speedMode: .timePitch))
+            let ultraPlan = AudioMixPlan.build(
+                revision: try StudioExportRevision.capture(document: ultraFastDoc, packageURL: package))
+            #expect(abs(ultraPlan.timelineDuration - 0.15) < 0.001)
+            let ultraChunk = try await AudioMixer.mixChunk(plan: ultraPlan, start: 0.0, frames: 4800)
+            let maxUltra = ultraChunk.map { max(abs($0.0), abs($0.1)) }.max() ?? 1
+            #expect(maxUltra < 0.000_1)
+        }
+    }
 }

@@ -45,7 +45,11 @@ public struct AudioMixPlan: Sendable {
         case .bundle:
             let offset = document.source.screenStartOutput
             let outputSegments = segments.map {
-                StudioSegment(id: $0.id, sourceStart: $0.sourceStart + offset, sourceEnd: $0.sourceEnd + offset)
+                StudioSegment(
+                    id: $0.id,
+                    sourceStart: $0.sourceStart + offset,
+                    sourceEnd: $0.sourceEnd + offset,
+                    rate: $0.rate)
             }
             for (index, name) in files.mic.enumerated() {
                 let start = index < files.micStarts.count ? files.micStarts[index] : 0
@@ -109,15 +113,17 @@ public struct AudioMixPlan: Sendable {
         var ranges: [AudioRange] = []
         var timeline = 0.0
         for segment in segments {
+            let rate = StudioSegment.clampRate(segment.rate)
             let overlapStart = max(segment.sourceStart, pieceStart)
             let overlapEnd = min(segment.sourceEnd, pieceEnd)
             if overlapEnd > overlapStart {
                 ranges.append(
                     AudioRange(
-                        timelineStart: timeline + (overlapStart - segment.sourceStart),
+                        timelineStart: timeline + (overlapStart - segment.sourceStart) / rate,
                         sourceStart: overlapStart - pieceOffset,
-                        duration: overlapEnd - overlapStart,
-                        pieceOffset: pieceOffset))
+                        duration: (overlapEnd - overlapStart) / rate,
+                        pieceOffset: pieceOffset,
+                        rate: rate))
             }
             timeline += segment.duration
         }
@@ -128,17 +134,26 @@ public struct AudioMixPlan: Sendable {
 /// One placed audio range: timeline start, file offset, and the
 /// piece offset converting file time back to source time
 /// (source = file + pieceOffset; mute spans are source-timed).
+/// `timelineStart` and `duration` are in output timeline seconds.
 public struct AudioRange: Sendable, Equatable {
     public var timelineStart: Double
     public var sourceStart: Double
     public var duration: Double
     public var pieceOffset: Double
+    public var rate: Double
 
-    public init(timelineStart: Double, sourceStart: Double, duration: Double, pieceOffset: Double = 0) {
+    public init(
+        timelineStart: Double,
+        sourceStart: Double,
+        duration: Double,
+        pieceOffset: Double = 0,
+        rate: Double = StudioSegment.defaultRate
+    ) {
         self.timelineStart = timelineStart
         self.sourceStart = sourceStart
         self.duration = duration
         self.pieceOffset = pieceOffset
+        self.rate = StudioSegment.clampRate(rate)
     }
 }
 
@@ -231,9 +246,20 @@ public enum AudioMixer {
         guard until > from else {
             return
         }
-        let rawOffset = range.sourceStart + (from - range.timelineStart)
+        let rate = StudioSegment.clampRate(range.rate)
+        let isSpeedChange = abs(rate - 1.0) > 0.000_1
+        if isSpeedChange {
+            guard plan.mix.speedMode == .timePitch,
+                rate >= StudioSegment.timePitchMinRate,
+                rate <= StudioSegment.timePitchMaxRate
+            else {
+                // Exact-length silence fallback for `.mute` or out-of-range rates.
+                return
+            }
+        }
+        let rawOffset = range.sourceStart + (from - range.timelineStart) * rate
         let windowStart = rawOffset + range.pieceOffset
-        let windowEnd = windowStart + (until - from)
+        let windowEnd = windowStart + (until - from) * rate
 
         let windows: [(start: Double, end: Double)] =
             input.track == .mic && !plan.muteSpans.isEmpty
@@ -247,16 +273,23 @@ public enum AudioMixer {
                     pieceStart: range.pieceOffset, upTo: sub.start, muteSpans: plan.muteSpans)
                 : 0.0
             let fileOffset = max((sub.start - range.pieceOffset) - skipped, 0)
-            let seconds = sub.end - sub.start
-            let samples = try await readerPool.readPCM(url: input.url, at: fileOffset, seconds: seconds)
-            let timelineOffset = from + (sub.start - windowStart) - chunkStart
+            let sourceSeconds = sub.end - sub.start
+            let rawSamples = try await readerPool.readPCM(url: input.url, at: fileOffset, seconds: sourceSeconds)
+            let samples: [(Float, Float)]
+            if isSpeedChange {
+                let targetFrames = max(Int(((sourceSeconds / rate) * sampleRate).rounded()), 0)
+                samples = timeStretch(samples: rawSamples, rate: rate, targetFrames: targetFrames)
+            } else {
+                samples = rawSamples
+            }
+            let timelineOffset = from + (sub.start - windowStart) / rate - chunkStart
             let baseFrame = Int((timelineOffset * sampleRate).rounded())
             for (index, sample) in samples.enumerated() {
                 let frame = baseFrame + index
                 guard frame >= 0, frame < mixed.count else {
                     continue
                 }
-                let sourceTime = sub.start + Double(index) / sampleRate
+                let sourceTime = sub.start + (Double(index) / sampleRate) * rate
                 let gain = Float(
                     StudioAudioGains.gain(
                         track: input.track, sourceTime: sourceTime, mix: plan.mix,
@@ -265,6 +298,79 @@ public enum AudioMixer {
                 mixed[frame].1 += sample.1 * gain
             }
         }
+    }
+
+    /// Pitch-preserving time-stretch over stereo 48 kHz PCM using
+    /// `AVAudioEngine` offline manual rendering + `AVAudioUnitTimePitch`.
+    static func timeStretch(samples: [(Float, Float)], rate: Double, targetFrames: Int) -> [(Float, Float)] {
+        guard !samples.isEmpty, targetFrames > 0 else {
+            return []
+        }
+        guard
+            let format = AVAudioFormat(
+                standardFormatWithSampleRate: sampleRate, channels: 2),
+            let inputBuffer = AVAudioPCMBuffer(
+                pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count))
+        else {
+            return Array(repeating: (Float(0), Float(0)), count: targetFrames)
+        }
+        inputBuffer.frameLength = AVAudioFrameCount(samples.count)
+        if let left = inputBuffer.floatChannelData?[0], let right = inputBuffer.floatChannelData?[1] {
+            for (index, sample) in samples.enumerated() {
+                left[index] = sample.0
+                right[index] = sample.1
+            }
+        }
+        let engine = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+        let timePitch = AVAudioUnitTimePitch()
+        timePitch.rate = Float(rate)
+        timePitch.pitch = 0
+        engine.attach(player)
+        engine.attach(timePitch)
+        engine.connect(player, to: timePitch, format: format)
+        engine.connect(timePitch, to: engine.mainMixerNode, format: format)
+        let maxChunk: AVAudioFrameCount = 4096
+        do {
+            try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: maxChunk)
+            try engine.start()
+        } catch {
+            return Array(repeating: (Float(0), Float(0)), count: targetFrames)
+        }
+        defer {
+            player.stop()
+            engine.stop()
+            engine.disableManualRenderingMode()
+        }
+        player.scheduleBuffer(inputBuffer, at: nil, options: [])
+        player.play()
+        guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: maxChunk) else {
+            return Array(repeating: (Float(0), Float(0)), count: targetFrames)
+        }
+        var result: [(Float, Float)] = []
+        result.reserveCapacity(targetFrames)
+        while result.count < targetFrames {
+            let remaining = AVAudioFrameCount(min(Int(maxChunk), targetFrames - result.count))
+            guard let status = try? engine.renderOffline(remaining, to: outputBuffer) else {
+                break
+            }
+            if status == .success, let left = outputBuffer.floatChannelData?[0],
+                let right = outputBuffer.floatChannelData?[1]
+            {
+                let count = Int(outputBuffer.frameLength)
+                for index in 0..<count {
+                    result.append((left[index], right[index]))
+                }
+            } else if status == .insufficientDataFromInputNode {
+                continue
+            } else {
+                break
+            }
+        }
+        if result.count < targetFrames {
+            result.append(contentsOf: repeatElement((Float(0), Float(0)), count: targetFrames - result.count))
+        }
+        return result
     }
 
     private static func unmutedWindows(

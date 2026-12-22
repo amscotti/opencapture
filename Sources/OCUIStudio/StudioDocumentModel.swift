@@ -331,6 +331,28 @@ public final class StudioDocumentModel {
         clampPlayhead()
     }
 
+    /// Updates one segment's playback rate and remaps zoom keys so each
+    /// key stays anchored to the same source video moment.
+    public func setSegmentRate(id: UUID, rate: Double) {
+        guard rate.isFinite else {
+            return
+        }
+        let clamped = StudioSegment.clampRate(rate)
+        guard let next = StudioTimeMap.setRate(document.segments, id: id, rate: clamped),
+            next != document.segments
+        else {
+            return
+        }
+        var updated = document
+        updated.segments = next
+        if !document.zoom.keys.isEmpty {
+            updated.zoom.keys = StudioTimeMap.remapZoomKeys(
+                document.zoom.keys, from: document.segments, to: next)
+        }
+        perform(StudioReplaceCommand(label: StudioStrings.timelineSpeed, old: document, new: updated))
+        clampPlayhead()
+    }
+
     /// Nudges one trim boundary by whole frames: the
     /// keyboard/VoiceOver trim path (drag uses `trimSegment`
     /// directly). Frame-index arithmetic keeps repeated steps

@@ -48,8 +48,12 @@ import Testing
             source: StudioSource(
                 kind: .bundle, files: StudioSourceFiles(screen: "screen.mp4", journal: "events.json"),
                 width: 1280, height: 720, duration: 10, frameRate: 30),
-            segments: [StudioSegment(sourceStart: 0, sourceEnd: 10)],
-            zoom: StudioZoomTrack(keys: [StudioZoomKey(time: 1, centerX: 0.5, centerY: 0.5, scale: 2)]))
+            segments: [
+                StudioSegment(sourceStart: 0, sourceEnd: 4, rate: 2.0),
+                StudioSegment(sourceStart: 4, sourceEnd: 10, rate: 0.5),
+            ],
+            zoom: StudioZoomTrack(keys: [StudioZoomKey(time: 1, centerX: 0.5, centerY: 0.5, scale: 2)]),
+            audio: StudioAudioMix(speedMode: .timePitch))
     }
 
     private func stageSources(packageURL: URL) throws {

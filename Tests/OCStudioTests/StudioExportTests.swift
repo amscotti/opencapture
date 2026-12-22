@@ -185,4 +185,57 @@ import Testing
             }
         }
     }
+
+    @Test func mixedSpeedSegmentsExportMatchesExpectedDurationWithinOneFrame() async throws {
+        try await EncoderGate.run {
+            // 90 frames @ 30fps = 3.0s source movie.
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("studio-mixed-speed-\(UUID().uuidString).mp4")
+            let writer = MP4FileWriter()
+            try writer.start(url: url, width: 160, height: 120, frameRate: .fps30, codec: .h264)
+            for index in 0..<90 {
+                guard
+                    let pixels = PixelBufferConvert.solid(
+                        width: 160, height: 120, red: UInt8((index * 3) % 255), green: 80, blue: 120)
+                else {
+                    Issue.record("synthetic buffer failed")
+                    return
+                }
+                var attempts = 0
+                while !writer.append(pixels, at: CMTime(value: Int64(index * 20), timescale: 600)) {
+                    attempts += 1
+                    if attempts > 200 || writer.hasFailed {
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+            }
+            _ = try await writer.finish()
+            defer { try? FileManager.default.removeItem(at: url) }
+
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("studio-mixed-speed-proj-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let package = root.appendingPathComponent("mixed.ocproj", isDirectory: true)
+            let loaded = try await StudioStore.createFromImport(movieURL: url, packageURL: package)
+            var doc = loaded.document
+            // 1.0s @ 1x (=1.0s) + 1.0s @ 2x (=0.5s) + 1.0s @ 0.5x (=2.0s) => 3.5s total.
+            doc.segments = [
+                StudioSegment(sourceStart: 0, sourceEnd: 1.0, rate: 1.0),
+                StudioSegment(sourceStart: 1.0, sourceEnd: 2.0, rate: 2.0),
+                StudioSegment(sourceStart: 2.0, sourceEnd: 3.0, rate: 0.5),
+            ]
+            let expectedDuration = StudioTimeMap.duration(segments: doc.segments)
+            #expect(abs(expectedDuration - 3.5) < 0.001)
+            let revision = try StudioExportRevision.capture(document: doc, packageURL: package)
+            let output = root.appendingPathComponent("mixed-out.mp4")
+            try await StudioRenderer.export(revision: revision, preset: .sourceSize, outputURL: output)
+            let probed = try await MovieProbe.probe(url: output)
+            let oneFrame = 1.0 / 30.0
+            #expect(
+                abs(probed.durationSeconds - expectedDuration) <= oneFrame + 0.001,
+                "expected \(expectedDuration)s ±1 frame, got \(probed.durationSeconds)s")
+        }
+    }
 }

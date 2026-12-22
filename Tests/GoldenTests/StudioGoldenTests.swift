@@ -107,6 +107,31 @@ import Testing
         try Self.check(placed, reference: "studio-preset-canvas")
     }
 
+    @Test func speedSegmentRendersExpectedSourceTimestamp() throws {
+        var doc = Self.document()
+        doc.cursor.mode = .hide
+        doc.segments = [StudioSegment(sourceStart: 0, sourceEnd: 4, rate: 2.0)]
+        // Color encodes source time directly: red ramps linearly across 0..4s.
+        let frameAt: @Sendable (Double) -> CGImage? = { time in
+            SyntheticCaptureImage.solid(
+                width: 64, height: 64, red: min(max(time / 4.0, 0), 1), green: 0.25, blue: 0.5)
+        }
+        let speedInputs = StudioFrameInputs(
+            document: doc, timelineTime: 1.0, journal: EventJournal(document: EventJournalDocument(events: [])),
+            screenFrame: frameAt)
+        let speedRendered = try #require(StudioRenderGraph.render(speedInputs))
+
+        var normalDoc = doc
+        normalDoc.segments = [StudioSegment(sourceStart: 0, sourceEnd: 4, rate: 1.0)]
+        let normalInputs = StudioFrameInputs(
+            document: normalDoc, timelineTime: 2.0, journal: EventJournal(document: EventJournalDocument(events: [])),
+            screenFrame: frameAt)
+        let normalRendered = try #require(StudioRenderGraph.render(normalInputs))
+
+        let comparison = try #require(TestImageComparator.compare(speedRendered, normalRendered, tolerance: 0))
+        #expect(comparison.differingPixelFraction == 0)
+    }
+
     // MARK: - Harness
 
     private static func check(

@@ -152,10 +152,12 @@ public struct MovieInfo: Sendable, Hashable, Equatable, Codable {
     public var hasMicAudio: Bool
     public var hasSystemAudio: Bool
     public var hasCameraTrack: Bool
+    public var frameRate: Double
 
     public init(
         durationSeconds: Double, byteCount: Int, pixelWidth: Int, pixelHeight: Int,
-        hasMicAudio: Bool = false, hasSystemAudio: Bool = false, hasCameraTrack: Bool = false
+        hasMicAudio: Bool = false, hasSystemAudio: Bool = false, hasCameraTrack: Bool = false,
+        frameRate: Double = 30
     ) {
         self.durationSeconds = durationSeconds
         self.byteCount = byteCount
@@ -164,6 +166,7 @@ public struct MovieInfo: Sendable, Hashable, Equatable, Codable {
         self.hasMicAudio = hasMicAudio
         self.hasSystemAudio = hasSystemAudio
         self.hasCameraTrack = hasCameraTrack
+        self.frameRate = frameRate.isFinite && frameRate > 0 ? frameRate : 30
     }
 
     public init(from decoder: Decoder) throws {
@@ -175,6 +178,8 @@ public struct MovieInfo: Sendable, Hashable, Equatable, Codable {
         hasMicAudio = try container.decodeIfPresent(Bool.self, forKey: .hasMicAudio) ?? false
         hasSystemAudio = try container.decodeIfPresent(Bool.self, forKey: .hasSystemAudio) ?? false
         hasCameraTrack = try container.decodeIfPresent(Bool.self, forKey: .hasCameraTrack) ?? false
+        let decodedRate = try container.decodeIfPresent(Double.self, forKey: .frameRate) ?? 30
+        frameRate = decodedRate.isFinite && decodedRate > 0 ? decodedRate : 30
     }
 
     /// Short audio summary for overlay/history lines ("Mic + System").

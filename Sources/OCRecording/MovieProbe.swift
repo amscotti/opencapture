@@ -18,6 +18,8 @@ public enum MovieProbe {
         }
         let duration = try await asset.load(.duration).seconds
         let size = try await video.load(.naturalSize)
+        let nominal = Double(try await video.load(.nominalFrameRate))
+        let frameRate = nominal.isFinite && nominal > 0 ? nominal : 30
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
         let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
         let byteCount = (attributes?[.size] as? Int) ?? 0
@@ -28,7 +30,8 @@ public enum MovieProbe {
             pixelHeight: Int(size.height),
             hasMicAudio: !audioTracks.isEmpty,
             hasSystemAudio: false,
-            hasCameraTrack: false)
+            hasCameraTrack: false,
+            frameRate: frameRate)
     }
 
     /// Probes one audio file (retained mic/system track): duration

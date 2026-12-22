@@ -129,7 +129,7 @@ public enum StudioStore {
             kind: .flatImport,
             files: StudioSourceFiles(screen: staged, journal: nil),
             width: info.pixelWidth, height: info.pixelHeight,
-            duration: info.durationSeconds, frameRate: 30)
+            duration: info.durationSeconds, frameRate: info.frameRate)
         let document = StudioProjectDocument(
             source: source,
             segments: [StudioSegment(sourceStart: 0, sourceEnd: info.durationSeconds)])

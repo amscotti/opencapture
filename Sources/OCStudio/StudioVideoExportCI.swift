@@ -18,9 +18,8 @@ extension StudioRenderer {
             return nil
         }
         let frameRate = max(document.source.frameRate, 1)
-        let segmentTimeline = StudioTimeMap.timelineTime(at: segment.sourceStart, segments: tick.segments) ?? 0
         let offsets = MotionBlur.sampleOffsets(
-            time: timeline, segmentStart: segmentTimeline,
+            time: sourceTime, segmentStart: segment.sourceStart,
             frameInterval: 1 / frameRate, settings: document.blur)
         return try autoreleasepool {
             guard let firstScreen = tick.sources.screen.currentBuffer else {
@@ -97,9 +96,10 @@ extension StudioRenderer {
                 signature: StudioRenderGraph.OverlaySignature, image: CIImage
             )?
         for offset in offsets {
-            let sampleTimeline = timeline + offset
+            let sampleSource = sourceTime + offset
+            let sampleTimeline =
+                StudioTimeMap.timelineTime(at: sampleSource, segments: tick.segments) ?? timeline
             guard
-                let sampleSource = StudioTimeMap.sourceTime(at: sampleTimeline, segments: tick.segments),
                 let buffer = tick.cache.nearest(atOrBefore: sampleSource)
                     ?? tick.sources.screen.currentBuffer
             else {
@@ -205,16 +205,16 @@ extension StudioRenderer {
             return nil
         }
         let frameRate = max(document.source.frameRate, 1)
-        let segmentTimeline = StudioTimeMap.timelineTime(at: segment.sourceStart, segments: segments) ?? 0
         let offsets = MotionBlur.sampleOffsets(
-            time: timeline, segmentStart: segmentTimeline,
+            time: sourceTime, segmentStart: segment.sourceStart,
             frameInterval: 1 / frameRate, settings: document.blur)
         if offsets.count <= 1 {
             return StudioRenderGraph.composeSingle(
                 inputs: inputs, sourceTime: sourceTime, timelineTime: timeline)
         }
         let samples = collectBlurSamples(
-            inputs: inputs, cache: cache, timeline: timeline, segments: segments, offsets: offsets)
+            inputs: inputs, cache: cache, sourceTime: sourceTime, timeline: timeline,
+            segments: segments, offsets: offsets)
         if samples.isEmpty {
             return StudioRenderGraph.composeSingle(
                 inputs: inputs, sourceTime: sourceTime, timelineTime: timeline)
@@ -227,16 +227,15 @@ extension StudioRenderer {
     }
 
     private static func collectBlurSamples(
-        inputs: StudioFrameInputs, cache: FrameRing, timeline: Double,
+        inputs: StudioFrameInputs, cache: FrameRing, sourceTime: Double, timeline: Double,
         segments: [StudioSegment], offsets: [Double]
     ) -> [CGImage] {
         var samples: [CGImage] = []
         for offset in offsets {
-            let sampleTimeline = timeline + offset
-            guard
-                let sampleSource = StudioTimeMap.sourceTime(at: sampleTimeline, segments: segments),
-                let cached = cache.nearest(atOrBefore: sampleSource)
-            else {
+            let sampleSource = sourceTime + offset
+            let sampleTimeline =
+                StudioTimeMap.timelineTime(at: sampleSource, segments: segments) ?? timeline
+            guard let cached = cache.nearest(atOrBefore: sampleSource) else {
                 continue
             }
             var sampleInputs = inputs

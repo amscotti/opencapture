@@ -396,4 +396,34 @@ private func testModel() -> StudioDocumentModel {
         #expect(StudioInspectorSection.allCases.count == 7)
         #expect(Set(StudioInspectorSection.allCases.map { $0.title }).count == 7)
     }
+
+    @Test func trimSourceDeltaScalesBySegmentRate() {
+        let delta1x = StudioTimelineView.trimSourceDelta(
+            translationWidth: 80, pointsPerSecond: 40, rate: 1.0)
+        let delta2x = StudioTimelineView.trimSourceDelta(
+            translationWidth: 80, pointsPerSecond: 40, rate: 2.0)
+        #expect(abs(delta1x - 2.0) < 0.000_001)
+        #expect(abs(delta2x - 4.0) < 0.000_001)
+        #expect(StudioTimelineView.formatRate(2.0) == "2×")
+        #expect(StudioTimelineView.formatRate(0.5) == "0.5×")
+    }
+
+    @Test @MainActor func setSegmentRateSupportsUndoRedoAndRemapsZoomKeys() {
+        let model = testModel()
+        let segID = model.segments[0].id
+        model.addZoomKey(scale: 2.0)
+        model.seek(to: 4.0)
+        model.addZoomKey(scale: 1.5)
+        model.setSegmentRate(id: segID, rate: 2.0)
+        #expect(model.segments[0].rate == 2.0)
+        #expect(abs(model.timelineDuration - 5.0) < 0.000_001)
+        #expect(abs(model.document.zoom.keys[1].time - 2.0) < 0.000_001)
+        model.undo()
+        #expect(model.segments[0].rate == 1.0)
+        #expect(abs(model.timelineDuration - 10.0) < 0.000_001)
+        #expect(abs(model.document.zoom.keys[1].time - 4.0) < 0.000_001)
+        model.redo()
+        #expect(model.segments[0].rate == 2.0)
+        #expect(abs(model.document.zoom.keys[1].time - 2.0) < 0.000_001)
+    }
 }

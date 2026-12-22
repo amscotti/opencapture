@@ -108,14 +108,30 @@ public struct StudioProjectDocument: Sendable, Hashable, Equatable, Codable {
 /// the timeline is always derived, never stored. Times are seconds on
 /// the source output timeline (pause-mapped for bundles).
 public struct StudioSegment: Sendable, Hashable, Equatable, Codable {
+    public static let minRate = 0.25
+    public static let maxRate = 8.0
+    public static let defaultRate = 1.0
+    public static let timePitchMinRate = 0.5
+    public static let timePitchMaxRate = 4.0
+
     public var id: UUID
     public var sourceStart: Double
     public var sourceEnd: Double
+    /// Playback speed multiplier (`[0.25, 8.0]`, default `1.0`).
+    public var rate: Double
 
-    public init(id: UUID = UUID(), sourceStart: Double, sourceEnd: Double) {
+    public static func clampRate(_ raw: Double) -> Double {
+        guard raw.isFinite, raw > 0 else {
+            return defaultRate
+        }
+        return min(max(raw, minRate), maxRate)
+    }
+
+    public init(id: UUID = UUID(), sourceStart: Double, sourceEnd: Double, rate: Double = StudioSegment.defaultRate) {
         self.id = id
         self.sourceStart = sourceStart
         self.sourceEnd = sourceEnd
+        self.rate = Self.clampRate(rate)
     }
 
     public init(from decoder: Decoder) throws {
@@ -123,11 +139,18 @@ public struct StudioSegment: Sendable, Hashable, Equatable, Codable {
         id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         sourceStart = try container.decodeIfPresent(Double.self, forKey: .sourceStart) ?? 0
         sourceEnd = try container.decodeIfPresent(Double.self, forKey: .sourceEnd) ?? 0
+        let decodedRate = try container.decodeIfPresent(Double.self, forKey: .rate) ?? Self.defaultRate
+        rate = Self.clampRate(decodedRate)
     }
 
-    /// Kept duration in seconds; never negative.
-    public var duration: Double {
+    /// Kept duration in source seconds; never negative.
+    public var sourceDuration: Double {
         max(sourceEnd - sourceStart, 0)
+    }
+
+    /// Kept duration on the output timeline in seconds (`sourceDuration / rate`); never negative.
+    public var duration: Double {
+        sourceDuration / Self.clampRate(rate)
     }
 }
 
