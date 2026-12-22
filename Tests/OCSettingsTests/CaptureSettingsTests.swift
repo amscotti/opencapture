@@ -3,9 +3,14 @@ import OCSettings
 import Testing
 
 @Suite struct NamingTemplateTests {
-    private static func context() -> NamingContext {
+    private static func calendar() -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        calendar.timeZone = TimeZone(identifier: "America/New_York") ?? .gmt
+        return calendar
+    }
+
+    private static func context() -> NamingContext {
+        let calendar = calendar()
         let components = DateComponents(
             calendar: calendar, timeZone: calendar.timeZone,
             year: 2026, month: 10, day: 6, hour: 15, minute: 4, second: 5)
@@ -14,12 +19,13 @@ import Testing
     }
 
     @Test func rendersDateAndTimeTokens() {
-        let rendered = NamingTemplates.render("Shot {date} {time}", context: Self.context())
+        let rendered = NamingTemplates.render("Shot {date} {time}", context: Self.context(), calendar: Self.calendar())
         #expect(rendered == "Shot 2026-10-06 15-04-05")
     }
 
     @Test func rendersTwelveHourAndUTCTokens() {
-        let rendered = NamingTemplates.render("{time12} {timeUTC} {month}", context: Self.context())
+        let rendered = NamingTemplates.render(
+            "{time12} {timeUTC} {month}", context: Self.context(), calendar: Self.calendar())
         #expect(rendered == "03-04-05-PM 19-04-05Z 10")
     }
 
