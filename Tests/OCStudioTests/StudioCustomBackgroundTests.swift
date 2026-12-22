@@ -1,0 +1,121 @@
+import CoreGraphics
+import Foundation
+import OCBackground
+import OCCore
+import OCExport
+import OCRecording
+import TestSupport
+import Testing
+
+@testable import OCStudio
+
+@Suite struct StudioCustomBackgroundTests {
+    private static func makeMinimalProject(at packageURL: URL) throws -> StudioProjectDocument {
+        let sources = packageURL.appendingPathComponent(StudioPackageLayout.sourcesDirectory, isDirectory: true)
+        try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+        try Data([0]).write(to: sources.appendingPathComponent("screen.mp4"))
+        let document = StudioProjectDocument(
+            source: StudioSource(
+                kind: .flatImport,
+                files: StudioSourceFiles(screen: "screen.mp4", journal: nil),
+                width: 64, height: 48, duration: 2, frameRate: 30),
+            segments: [StudioSegment(sourceStart: 0, sourceEnd: 2)])
+        _ = try StudioStore.save(document: document, packageURL: packageURL, appVersion: "0.0-test")
+        return document
+    }
+
+    @Test func saveWithoutCustomBackgroundDoesNotCreateAssetsDir() throws {
+        let directory = try makeTemporaryTestDirectory()
+        defer { removeTemporaryTestDirectory(directory) }
+        let package = directory.appendingPathComponent("plain.ocproj", isDirectory: true)
+        _ = try Self.makeMinimalProject(at: package)
+        let assetsURL = package.appendingPathComponent(StudioPackageLayout.assetsDirectory, isDirectory: true)
+        #expect(!FileManager.default.fileExists(atPath: assetsURL.path))
+    }
+
+    @Test func customBackgroundSaveReopenRenderAndOrphanGC() throws {
+        let directory = try makeTemporaryTestDirectory()
+        defer { removeTemporaryTestDirectory(directory) }
+        let package = directory.appendingPathComponent("custom-bg.ocproj", isDirectory: true)
+        var document = try Self.makeMinimalProject(at: package)
+        let bg = try #require(SyntheticCaptureImage.solid(width: 48, height: 48, red: 0, green: 0, blue: 1))
+        let bgPNG = try GuardedImageLoader.normalizeToPNG(bg)
+        let assetName = "assets/bg-one.png"
+        document.background.style = BackgroundStyle(
+            fill: .customImage(assetName: assetName), padding: 16, shadowRadius: 0)
+        _ = try StudioStore.save(
+            document: document, packageURL: package, appVersion: "0.0-test",
+            pendingAssets: [assetName: bgPNG])
+
+        let reopened = try StudioStore.open(packageURL: package)
+        let loadedAssets = try reopened.loadBackgroundAssets()
+        #expect(loadedAssets[assetName] != nil)
+        let fg = try #require(SyntheticCaptureImage.solid(width: 32, height: 24, red: 1, green: 0, blue: 0))
+        let inputs = StudioFrameInputs(
+            document: reopened.document,
+            timelineTime: 0,
+            journal: EventJournal(document: EventJournalDocument(events: [])),
+            screenFrame: { _ in fg },
+            backgroundAssets: loadedAssets)
+        let rendered = try #require(StudioRenderGraph.composeSingle(inputs: inputs, sourceTime: 0, timelineTime: 0))
+        let corner = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 2, pointY: 2))
+        #expect(corner.blue > 200 && corner.red < 40)
+
+        // Switching off custom image removes assets/ on save (orphan GC).
+        var cleared = reopened.document
+        cleared.background.style = nil
+        _ = try StudioStore.save(document: cleared, packageURL: package, appVersion: "0.0-test")
+        let assetsURL = package.appendingPathComponent(StudioPackageLayout.assetsDirectory, isDirectory: true)
+        #expect(!FileManager.default.fileExists(atPath: assetsURL.path))
+    }
+
+    @Test func missingOrEscapingBackgroundAssetFailsOpen() throws {
+        let directory = try makeTemporaryTestDirectory()
+        defer { removeTemporaryTestDirectory(directory) }
+        let package = directory.appendingPathComponent("bad-bg.ocproj", isDirectory: true)
+        var document = try Self.makeMinimalProject(at: package)
+        let bg = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 1, green: 0, blue: 0))
+        let bgPNG = try GuardedImageLoader.normalizeToPNG(bg)
+        document.background.style = BackgroundStyle(
+            fill: .customImage(assetName: "assets/bg.png"), padding: 8, shadowRadius: 0)
+        _ = try StudioStore.save(
+            document: document, packageURL: package, appVersion: "0.0-test",
+            pendingAssets: ["assets/bg.png": bgPNG])
+
+        let assetURL = package.appendingPathComponent("assets/bg.png", isDirectory: false)
+        try FileManager.default.removeItem(at: assetURL)
+        do {
+            _ = try StudioStore.open(packageURL: package)
+            Issue.record("expected missing background asset failure")
+        } catch let error as OCError {
+            #expect(error.code == .projectCorrupt)
+            #expect(error.details["reason"] == "background-asset-missing")
+        }
+
+        let outside = directory.appendingPathComponent("outside.png", isDirectory: false)
+        try bgPNG.write(to: outside)
+        try FileManager.default.createSymbolicLink(at: assetURL, withDestinationURL: outside)
+        do {
+            _ = try StudioStore.open(packageURL: package)
+            Issue.record("expected asset-escape failure")
+        } catch let error as OCError {
+            #expect(error.code == .projectCorrupt)
+            #expect(error.details["reason"] == "asset-escape")
+        }
+    }
+
+    @Test func backgroundLayerCacheKeysOnAssetIdentity() throws {
+        let cache = BackgroundLayerCache(observeMemoryPressure: false)
+        let red = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 1, green: 0, blue: 0))
+        let green = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 0, green: 1, blue: 0))
+        let style = BackgroundStyle(fill: .customImage(assetName: "assets/same.png"), padding: 8, shadowRadius: 0)
+        let first = try #require(
+            cache.layer(contentWidth: 32, contentHeight: 24, style: style, assets: ["assets/same.png": red]))
+        let second = try #require(
+            cache.layer(contentWidth: 32, contentHeight: 24, style: style, assets: ["assets/same.png": green]))
+        let p1 = try #require(SyntheticCaptureImage.pixel(first.staticCG, pointX: 2, pointY: 2))
+        let p2 = try #require(SyntheticCaptureImage.pixel(second.staticCG, pointX: 2, pointY: 2))
+        #expect(p1.red > 200 && p1.green < 40)
+        #expect(p2.green > 200 && p2.red < 40)
+    }
+}

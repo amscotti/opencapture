@@ -2,6 +2,7 @@ import AVFoundation
 import AppKit
 import CoreGraphics
 import Foundation
+import OCBackground
 import OCCore
 import OCDesign
 import OCRecording
@@ -101,6 +102,13 @@ public final class StudioDocumentModel {
 
     /// Renders a 30s mixed-audio clip from `time` (host-injected).
     public var audioClipProvider: ((StudioProjectDocument, URL, Double) async throws -> URL)?
+    /// Opens a host file picker for a custom background image (host-injected).
+    public var customBackgroundPicker: (() -> URL?)?
+    /// Loaded/pending custom background images held in memory for preview
+    /// and export; unsaved files are only written into `assets/` on save.
+    public var backgroundImages: [String: CGImage] = [:]
+    /// Pending PNG bytes keyed by `assets/<filename>`, flushed on save.
+    public var pendingBackgroundAssets: [String: Data] = [:]
 
     public init(
         document: StudioProjectDocument,
@@ -113,6 +121,34 @@ public final class StudioDocumentModel {
         self.journal = journal
         self.capabilities = capabilities
         self.packageURL = packageURL
+    }
+
+    /// Loads, validates, and PNG-normalizes a custom background image
+    /// into in-memory pending state (disk `assets/` stays untouched until save).
+    public func setCustomBackgroundImage(from url: URL) {
+        do {
+            let decoded = try StudioStore.loadBackgroundAsset(from: url)
+            let name = "\(StudioPackageLayout.assetsDirectory)/background-\(UUID().uuidString.lowercased()).png"
+            backgroundImages[name] = decoded.image
+            pendingBackgroundAssets[name] = decoded.pngData
+            var style = document.background.style ?? StudioBackgroundInspector.defaultStyle()
+            style.fill = .customImage(assetName: name)
+            set(\.background.style, to: style, label: StudioStrings.backgroundChooseImage)
+            refreshPreviewBackgroundAssets()
+        } catch let error as OCError {
+            presentedError = ErrorPresentation.present(error)
+        } catch {
+            presentedError = ErrorPresentation.present(
+                OCError(code: .projectCorrupt, details: ["reason": "image-decode-failed"]))
+        }
+    }
+
+    public func refreshPreviewBackgroundAssets() {
+        let images = backgroundImages
+        Task {
+            await previewService.setBackgroundAssets(images)
+            requestPreview()
+        }
     }
 
     // MARK: - Derived state

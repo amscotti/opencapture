@@ -141,12 +141,72 @@
         }
       }
     },
+    "studio.background.chooseImage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose image…"
+          }
+        }
+      }
+    },
+    "studio.background.color": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color"
+          }
+        }
+      }
+    },
     "studio.background.cornerRadius": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Corner radius"
+          }
+        }
+      }
+    },
+    "studio.background.fill": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fill"
+          }
+        }
+      }
+    },
+    "studio.background.fill.color": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solid color"
+          }
+        }
+      }
+    },
+    "studio.background.fill.image": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom image"
+          }
+        }
+      }
+    },
+    "studio.background.fill.library": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gradient"
           }
         }
       }

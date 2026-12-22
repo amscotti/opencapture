@@ -13,6 +13,7 @@ final class BackgroundLayerCache: @unchecked Sendable {
         let width: Int
         let height: Int
         let style: BackgroundStyle
+        let assetID: ObjectIdentifier?
     }
 
     final class Entry: @unchecked Sendable {
@@ -66,8 +67,19 @@ final class BackgroundLayerCache: @unchecked Sendable {
         lock.withLock { entries.removeAll() }
     }
 
-    func layer(contentWidth: Int, contentHeight: Int, style: BackgroundStyle) -> Entry? {
-        let key = Key(width: contentWidth, height: contentHeight, style: style)
+    func layer(
+        contentWidth: Int,
+        contentHeight: Int,
+        style: BackgroundStyle,
+        assets: [String: CGImage] = [:]
+    ) -> Entry? {
+        let assetID: ObjectIdentifier?
+        if case .customImage(let assetName) = style.fill, let image = assets[assetName] {
+            assetID = ObjectIdentifier(image)
+        } else {
+            assetID = nil
+        }
+        let key = Key(width: contentWidth, height: contentHeight, style: style, assetID: assetID)
         if let hit = lock.withLock({ () -> Entry? in
             guard let index = entries.firstIndex(where: { $0.key == key }) else {
                 return nil
@@ -78,7 +90,7 @@ final class BackgroundLayerCache: @unchecked Sendable {
         }) {
             return hit
         }
-        guard let built = Self.build(key: key) else {
+        guard let built = Self.build(key: key, assets: assets) else {
             return nil
         }
         lock.withLock {
@@ -91,7 +103,7 @@ final class BackgroundLayerCache: @unchecked Sendable {
         return built
     }
 
-    private static func build(key: Key) -> Entry? {
+    private static func build(key: Key, assets: [String: CGImage]) -> Entry? {
         let contentSize = CGSize(width: key.width, height: key.height)
         let style = key.style
         let layout = BackgroundLayoutSolver.layout(contentSize: contentSize, style: style)
@@ -101,7 +113,8 @@ final class BackgroundLayerCache: @unchecked Sendable {
             canvasW > 0, canvasH > 0,
             let space = CGColorSpace(name: CGColorSpace.sRGB),
             let fillOnly = BackgroundRenderer.renderBackgroundLayer(
-                canvasSize: layout.canvasSize, style: style, colorSpace: space)
+                canvasSize: layout.canvasSize, style: style, colorSpace: space,
+                assets: { assets[$0] })
         else {
             return nil
         }

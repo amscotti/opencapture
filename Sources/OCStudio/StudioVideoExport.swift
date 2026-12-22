@@ -112,7 +112,8 @@ extension StudioRenderer {
         let probe = advanceProbe(sources: sources, to: sourceTime)
         let inputs = StudioFrameInputs(
             document: revision.document, timelineTime: timeline, journal: revision.journal,
-            screenFrame: { _ in probe.0 }, cameraFrame: { _ in probe.1 })
+            screenFrame: { _ in probe.0 }, cameraFrame: { _ in probe.1 },
+            backgroundAssets: revision.backgroundAssets)
         return renderTick(inputs: inputs, cache: FrameRing(capacity: 1), timeline: timeline, segments: segments)
     }
 

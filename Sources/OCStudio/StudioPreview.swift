@@ -27,15 +27,29 @@ public actor StudioPreviewService {
     public struct PreviewProviders: Sendable {
         public var screenURL: URL
         public var cameraURL: URL?
+        public var backgroundAssets: [String: CGImage]
 
-        public init(screenURL: URL, cameraURL: URL? = nil) {
+        public init(
+            screenURL: URL,
+            cameraURL: URL? = nil,
+            backgroundAssets: [String: CGImage] = [:]
+        ) {
             self.screenURL = screenURL
             self.cameraURL = cameraURL
+            self.backgroundAssets = backgroundAssets
         }
     }
 
     public func configure(providers: PreviewProviders) {
         self.providers = providers
+        cache.removeAll()
+        generation += 1
+    }
+
+    public func setBackgroundAssets(_ assets: [String: CGImage]) {
+        guard var current = providers else { return }
+        current.backgroundAssets = assets
+        providers = current
         cache.removeAll()
         generation += 1
     }
@@ -119,7 +133,8 @@ public actor StudioPreviewService {
                 }
                 return frameAt(url: cameraURL, time: sourceTime, maximumSize: maxDecode)
             },
-            proxyScale: proxyScale)
+            proxyScale: proxyScale,
+            backgroundAssets: providers.backgroundAssets)
         return StudioRenderGraph.render(inputs)
     }
 
@@ -140,6 +155,11 @@ public actor StudioPreviewService {
         var hasher = Hasher()
         hasher.combine(document)
         hasher.combine(time.bitPattern)
+        if case .customImage(let assetName) = document.background.style?.fill,
+            let asset = providers?.backgroundAssets[assetName]
+        {
+            hasher.combine(ObjectIdentifier(asset))
+        }
         return String(hasher.finalize())
     }
 }

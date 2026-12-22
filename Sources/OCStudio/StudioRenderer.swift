@@ -17,23 +17,36 @@ public struct StudioExportRevision: Sendable {
     public var document: StudioProjectDocument
     public var packageURL: URL
     public var journal: EventJournal
+    public var backgroundAssets: [String: CGImage]
 
-    public init(document: StudioProjectDocument, packageURL: URL, journal: EventJournal) {
+    public init(
+        document: StudioProjectDocument,
+        packageURL: URL,
+        journal: EventJournal,
+        backgroundAssets: [String: CGImage] = [:]
+    ) {
         self.document = document
         self.packageURL = packageURL
         self.journal = journal
+        self.backgroundAssets = backgroundAssets
     }
 
-    /// Captures the current on-disk project plus its journal as one
-    /// revision. Smoothing applies once here, not per frame.
+    /// Captures the current on-disk project plus its journal and
+    /// background assets as one revision. Smoothing applies once here,
+    /// not per frame.
     public static func capture(packageURL: URL) throws -> StudioExportRevision {
         let loaded = try StudioStore.open(packageURL: packageURL)
         return try capture(document: loaded.document, packageURL: packageURL)
     }
 
     /// Captures in-memory decisions (unsaved edits included) against
-    /// the package's sources.
-    public static func capture(document: StudioProjectDocument, packageURL: URL) throws -> StudioExportRevision {
+    /// the package's sources. Pass `backgroundAssets` when exporting
+    /// an unsaved custom background image held only in memory.
+    public static func capture(
+        document: StudioProjectDocument,
+        packageURL: URL,
+        backgroundAssets: [String: CGImage]? = nil
+    ) throws -> StudioExportRevision {
         let loaded = try StudioStore.open(packageURL: packageURL)
         var journal = try loaded.loadJournal()
         if document.cursor.smoothing > 0 {
@@ -41,7 +54,16 @@ public struct StudioExportRevision: Sendable {
                 document: EventJournalDocument(
                     events: CursorSmoothing.smooth(events: journal.events, strength: document.cursor.smoothing)))
         }
-        return StudioExportRevision(document: document, packageURL: packageURL, journal: journal)
+        let resolvedAssets: [String: CGImage]
+        if let backgroundAssets {
+            resolvedAssets = backgroundAssets
+        } else {
+            resolvedAssets = try StudioStore.loadBackgroundAssets(
+                document: document, packageURL: packageURL)
+        }
+        return StudioExportRevision(
+            document: document, packageURL: packageURL, journal: journal,
+            backgroundAssets: resolvedAssets)
     }
 
     func sourceURL(name: String) -> URL {

@@ -1,5 +1,7 @@
+import CoreGraphics
 import Foundation
 import OCCore
+import OCExport
 import OCRecording
 
 /// Studio package layout: a `.ocproj` directory with kind `studio`.
@@ -23,6 +25,7 @@ import OCRecording
 public enum StudioPackageLayout {
     public static let sourcesDirectory = "sources"
     public static let appearancesDirectory = "appearances"
+    public static let assetsDirectory = "assets"
     /// Per-source cap: video sources are large, but an unbounded copy
     /// would happily clone a disk-filling file. Bundle screen tracks
     /// over this fail project creation with a clean error.
@@ -53,6 +56,20 @@ public struct LoadedStudioProject: Sendable {
         packageURL
             .appendingPathComponent(StudioPackageLayout.sourcesDirectory, isDirectory: true)
             .appendingPathComponent(name, isDirectory: false)
+    }
+
+    /// Absolute URL of a package-relative asset file under `assets/`.
+    public func assetURL(name: String) -> URL {
+        let filename = URL(fileURLWithPath: name).lastPathComponent
+        return
+            packageURL
+            .appendingPathComponent(StudioPackageLayout.assetsDirectory, isDirectory: true)
+            .appendingPathComponent(filename, isDirectory: false)
+    }
+
+    /// Loads any referenced custom background image assets from `assets/`.
+    public func loadBackgroundAssets() throws -> [String: CGImage] {
+        try StudioStore.loadBackgroundAssets(document: document, packageURL: packageURL)
     }
 
     /// Loads the embedded journal, or an empty journal for flat
@@ -178,18 +195,68 @@ public enum StudioStore {
     }
 
     /// Saves decisions (and only decisions — sources are immutable)
-    /// with staged atomic replace; the prior manifest survives until
-    /// the commit succeeds.
-    public static func save(document: StudioProjectDocument, packageURL: URL, appVersion: String) throws
-        -> LoadedStudioProject
-    {
-        try validateSources(document: document, packageURL: packageURL)
-        return try write(document: document, packageURL: packageURL, appVersion: appVersion)
+    /// with staged atomic replace; the prior manifest and `assets/`
+    /// survive until commit succeeds. Unreferenced background images
+    /// are garbage-collected on save.
+    public static func save(
+        document: StudioProjectDocument,
+        packageURL: URL,
+        appVersion: String,
+        pendingAssets: [String: Data] = [:]
+    ) throws -> LoadedStudioProject {
+        try validateSources(document: document, packageURL: packageURL, pendingAssets: pendingAssets)
+        return try write(
+            document: document,
+            packageURL: packageURL,
+            appVersion: appVersion,
+            pendingAssets: pendingAssets)
+    }
+
+    /// Validates, decodes, and PNG-normalizes a custom background image
+    /// for Studio using the shared bounded image loader in `OCExport`.
+    public static func loadBackgroundAsset(from url: URL) throws -> GuardedImageLoader.DecodedImageAsset {
+        try GuardedImageLoader.loadNormalizedPNG(
+            from: url,
+            maxEncodedBytes: min(GuardedImageLoader.defaultMaxEncodedBytes, ProjectPackageLayout.maxAssetBytes))
+    }
+
+    /// Loads referenced custom background assets from `packageURL/assets/`.
+    public static func loadBackgroundAssets(
+        document: StudioProjectDocument, packageURL: URL
+    ) throws -> [String: CGImage] {
+        guard let assetName = referencedBackgroundAsset(in: document) else {
+            return [:]
+        }
+        let url = try validatedAssetURL(for: assetName, packageURL: packageURL)
+        let image = try GuardedImageLoader.loadImage(
+            from: url,
+            maxEncodedBytes: min(GuardedImageLoader.defaultMaxEncodedBytes, ProjectPackageLayout.maxAssetBytes))
+        return [assetName: image]
+    }
+
+    /// True when `key` has the form `assets/<safe-filename>`.
+    public static func isSafeAssetKey(_ key: String) -> Bool {
+        let prefix = "\(StudioPackageLayout.assetsDirectory)/"
+        guard key.hasPrefix(prefix) else { return false }
+        let name = String(key.dropFirst(prefix.count))
+        return !name.isEmpty && !name.contains("/") && !name.contains("\\") && name != "." && name != ".."
+            && !name.hasPrefix(".")
+    }
+
+    public static func referencedBackgroundAsset(in document: StudioProjectDocument) -> String? {
+        guard case .customImage(let assetName) = document.background.style?.fill else {
+            return nil
+        }
+        return assetName
     }
 
     // MARK: - Internals
 
-    static func validateSources(document: StudioProjectDocument, packageURL: URL) throws {
+    static func validateSources(
+        document: StudioProjectDocument,
+        packageURL: URL,
+        pendingAssets: [String: Data] = [:]
+    ) throws {
         let sources = packageURL.appendingPathComponent(StudioPackageLayout.sourcesDirectory, isDirectory: true)
         let resolvedRoot = sources.resolvingSymlinksInPath().standardized.path
         for name in document.source.files.allNames {
@@ -210,25 +277,108 @@ public enum StudioStore {
         guard !document.source.files.screen.isEmpty else {
             throw OCError(code: .projectCorrupt, details: ["reason": "missing-screen-track"])
         }
+        if let assetName = referencedBackgroundAsset(in: document) {
+            guard isSafeAssetKey(assetName) else {
+                throw OCError(
+                    code: .projectCorrupt, details: ["reason": "unsafe-background-asset", "asset": assetName])
+            }
+            if let data = pendingAssets[assetName] {
+                _ = try GuardedImageLoader.decodeImage(
+                    from: data,
+                    maxEncodedBytes: min(GuardedImageLoader.defaultMaxEncodedBytes, ProjectPackageLayout.maxAssetBytes))
+            } else {
+                let url = try validatedAssetURL(for: assetName, packageURL: packageURL)
+                _ = try GuardedImageLoader.loadImage(
+                    from: url,
+                    maxEncodedBytes: min(GuardedImageLoader.defaultMaxEncodedBytes, ProjectPackageLayout.maxAssetBytes))
+            }
+        }
+    }
+
+    private static func validatedAssetURL(for assetName: String, packageURL: URL) throws -> URL {
+        guard isSafeAssetKey(assetName) else {
+            throw OCError(
+                code: .projectCorrupt, details: ["reason": "unsafe-background-asset", "asset": assetName])
+        }
+        let assetsDir = packageURL.appendingPathComponent(StudioPackageLayout.assetsDirectory, isDirectory: true)
+        let filename = String(assetName.dropFirst(StudioPackageLayout.assetsDirectory.count + 1))
+        let url = assetsDir.appendingPathComponent(filename, isDirectory: false)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw OCError(
+                code: .projectCorrupt, details: ["reason": "background-asset-missing", "asset": assetName])
+        }
+        let resolvedPackage = packageURL.resolvingSymlinksInPath().standardized.path
+        let resolvedAssets = assetsDir.resolvingSymlinksInPath().standardized.path
+        let resolvedFile = url.resolvingSymlinksInPath().standardized.path
+        guard resolvedAssets.hasPrefix(resolvedPackage + "/"),
+            resolvedFile.hasPrefix(resolvedAssets + "/")
+        else {
+            throw OCError(
+                code: .projectCorrupt, details: ["reason": "asset-escape", "asset": assetName])
+        }
+        return url
     }
 
     private static func write(
-        document: StudioProjectDocument, packageURL: URL, appVersion: String = "0.1.0"
+        document: StudioProjectDocument,
+        packageURL: URL,
+        appVersion: String = "0.1.0",
+        pendingAssets: [String: Data] = [:]
     ) throws -> LoadedStudioProject {
         let manager = FileManager.default
         try manager.createDirectory(at: packageURL, withIntermediateDirectories: true)
+        let staging = packageURL.deletingLastPathComponent().appendingPathComponent(
+            ".\(packageURL.lastPathComponent).staging-\(UUID().uuidString)", isDirectory: true)
+        defer { try? manager.removeItem(at: staging) }
+        try manager.createDirectory(at: staging, withIntermediateDirectories: true)
+
+        let referenced = referencedBackgroundAsset(in: document)
+        let existingAssetsURL = packageURL.appendingPathComponent(
+            StudioPackageLayout.assetsDirectory, isDirectory: true)
+        let stagedAssetsURL = staging.appendingPathComponent(
+            StudioPackageLayout.assetsDirectory, isDirectory: true)
+
+        if let assetName = referenced {
+            try manager.createDirectory(at: stagedAssetsURL, withIntermediateDirectories: true)
+            let filename = String(assetName.dropFirst(StudioPackageLayout.assetsDirectory.count + 1))
+            let destination = stagedAssetsURL.appendingPathComponent(filename, isDirectory: false)
+            if let data = pendingAssets[assetName] {
+                let image = try GuardedImageLoader.decodeImage(
+                    from: data,
+                    maxEncodedBytes: min(GuardedImageLoader.defaultMaxEncodedBytes, ProjectPackageLayout.maxAssetBytes))
+                let pngData = try GuardedImageLoader.normalizeToPNG(image)
+                try pngData.write(to: destination, options: .atomic)
+            } else {
+                let source = try validatedAssetURL(for: assetName, packageURL: packageURL)
+                try manager.copyItem(at: source, to: destination)
+            }
+        }
+
         let envelope = ProjectEnvelope(
             kind: .studio, appVersion: appVersion, payload: try document.jsonObject())
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(envelope)
+        let stagedManifestURL = staging.appendingPathComponent(ProjectPackageLayout.manifestFilename)
+        try data.write(to: stagedManifestURL, options: .atomic)
+
+        // Commit assets first (or GC existing assets/ when no longer referenced),
+        // then atomically swap manifest.json.
+        if referenced != nil {
+            if manager.fileExists(atPath: existingAssetsURL.path) {
+                _ = try manager.replaceItemAt(existingAssetsURL, withItemAt: stagedAssetsURL)
+            } else {
+                try manager.moveItem(at: stagedAssetsURL, to: existingAssetsURL)
+            }
+        } else if manager.fileExists(atPath: existingAssetsURL.path) {
+            try? manager.removeItem(at: existingAssetsURL)
+        }
+
         let manifestURL = packageURL.appendingPathComponent(ProjectPackageLayout.manifestFilename)
-        let stagedURL = packageURL.appendingPathComponent("manifest.json.staged")
-        try data.write(to: stagedURL, options: .atomic)
         if manager.fileExists(atPath: manifestURL.path) {
-            _ = try manager.replaceItemAt(manifestURL, withItemAt: stagedURL)
+            _ = try manager.replaceItemAt(manifestURL, withItemAt: stagedManifestURL)
         } else {
-            try manager.moveItem(at: stagedURL, to: manifestURL)
+            try manager.moveItem(at: stagedManifestURL, to: manifestURL)
         }
         return LoadedStudioProject(
             document: document, envelope: envelope, compatibility: .compatible, packageURL: packageURL)

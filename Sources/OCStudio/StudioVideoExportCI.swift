@@ -36,7 +36,8 @@ extension StudioRenderer {
             }
             let wrapped =
                 StudioRenderGraph.applyBackgroundCI(
-                    averaged, contentWidth: srcW, contentHeight: srcH, style: document.background.style)
+                    averaged, contentWidth: srcW, contentHeight: srcH,
+                    style: document.background.style, assets: tick.revision.backgroundAssets)
                 ?? (image: averaged, size: (srcW, srcH))
             let sourceSize = CGSize(width: wrapped.size.0, height: wrapped.size.1)
             let finalCI = StudioRenderGraph.placeOnCanvasCI(
@@ -221,7 +222,8 @@ extension StudioRenderer {
         guard let averaged = StudioRenderGraph.average(frames: samples) else {
             return nil
         }
-        return StudioRenderGraph.applyBackground(averaged, style: document.background.style)
+        return StudioRenderGraph.applyBackground(
+            averaged, style: document.background.style, assets: inputs.backgroundAssets)
     }
 
     private static func collectBlurSamples(

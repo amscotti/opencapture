@@ -118,10 +118,19 @@ extension StudioDocumentModel {
 
     // MARK: - Preview
 
-    public func configurePreview(screenURL: URL, cameraURL: URL?) {
+    public func configurePreview(
+        screenURL: URL,
+        cameraURL: URL?,
+        backgroundAssets: [String: CGImage] = [:]
+    ) {
+        if !backgroundAssets.isEmpty {
+            backgroundImages = backgroundAssets
+        }
+        let images = backgroundImages
         Task {
             await previewService.configure(
-                providers: StudioPreviewService.PreviewProviders(screenURL: screenURL, cameraURL: cameraURL))
+                providers: StudioPreviewService.PreviewProviders(
+                    screenURL: screenURL, cameraURL: cameraURL, backgroundAssets: images))
             requestPreview()
         }
     }
@@ -196,6 +205,7 @@ extension StudioDocumentModel {
         do {
             try onSave?(document)
             savedDocument = document
+            pendingBackgroundAssets.removeAll()
             return true
         } catch let error as OCError {
             presentedError = ErrorPresentation.present(error)
@@ -208,5 +218,6 @@ extension StudioDocumentModel {
 
     public func markSaved() {
         savedDocument = document
+        pendingBackgroundAssets.removeAll()
     }
 }

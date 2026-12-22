@@ -7,15 +7,19 @@ import OCRecording
 extension StudioRenderGraph {
     // MARK: - Passes
 
-    static func applyBackground(_ foreground: CGImage, style: BackgroundStyle?) -> CGImage? {
+    static func applyBackground(
+        _ foreground: CGImage, style: BackgroundStyle?, assets: [String: CGImage] = [:]
+    ) -> CGImage? {
         guard let style else {
             return foreground
         }
         guard
             let entry = BackgroundLayerCache.shared.layer(
-                contentWidth: foreground.width, contentHeight: foreground.height, style: style)
+                contentWidth: foreground.width, contentHeight: foreground.height,
+                style: style, assets: assets)
         else {
-            return BackgroundRenderer.compose(content: foreground, style: style)
+            return BackgroundRenderer.compose(
+                content: foreground, style: style, assets: { assets[$0] })
         }
         let space =
             foreground.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -103,11 +107,16 @@ extension StudioRenderGraph {
     }
 
     static func applyBackgroundCI(
-        _ foreground: CIImage, contentWidth: Int, contentHeight: Int, style: BackgroundStyle?
+        _ foreground: CIImage,
+        contentWidth: Int,
+        contentHeight: Int,
+        style: BackgroundStyle?,
+        assets: [String: CGImage] = [:]
     ) -> (image: CIImage, size: (Int, Int))? {
         guard let style,
             let entry = BackgroundLayerCache.shared.layer(
-                contentWidth: contentWidth, contentHeight: contentHeight, style: style)
+                contentWidth: contentWidth, contentHeight: contentHeight,
+                style: style, assets: assets)
         else {
             return (foreground, (contentWidth, contentHeight))
         }

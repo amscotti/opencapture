@@ -61,6 +61,12 @@ public enum StudioStrings {
 
     // Background inspector
     public static var backgroundNone: String { text("studio.background.none") }
+    public static var backgroundFill: String { text("studio.background.fill") }
+    public static var backgroundFillLibrary: String { text("studio.background.fill.library") }
+    public static var backgroundFillColor: String { text("studio.background.fill.color") }
+    public static var backgroundFillImage: String { text("studio.background.fill.image") }
+    public static var backgroundColor: String { text("studio.background.color") }
+    public static var backgroundChooseImage: String { text("studio.background.chooseImage") }
     public static var backgroundPadding: String { text("studio.background.padding") }
     public static var backgroundCornerRadius: String { text("studio.background.cornerRadius") }
     public static var backgroundShadow: String { text("studio.background.shadow") }
@@ -137,7 +143,9 @@ public enum StudioStrings {
         "studio.keys.show", "studio.keys.shortcutsOnly",
         "studio.camera.show", "studio.camera.shape", "studio.camera.shape.circle", "studio.camera.shape.square",
         "studio.camera.shape.rectangle", "studio.camera.mirror", "studio.camera.fullscreen", "studio.camera.size",
-        "studio.background.none", "studio.background.padding", "studio.background.cornerRadius",
+        "studio.background.none", "studio.background.fill", "studio.background.fill.library",
+        "studio.background.fill.color", "studio.background.fill.image", "studio.background.color",
+        "studio.background.chooseImage", "studio.background.padding", "studio.background.cornerRadius",
         "studio.background.shadow",
         "studio.zoom.smart", "studio.zoom.generate", "studio.zoom.clear", "studio.zoom.scale",
         "studio.zoom.addKey", "studio.zoom.keys",

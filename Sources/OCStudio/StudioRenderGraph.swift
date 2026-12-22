@@ -22,6 +22,8 @@ public struct StudioFrameInputs: Sendable {
     public var cameraFrame: @Sendable (Double) -> CGImage?
     /// Proxy scale for preview (1 = full resolution export).
     public var proxyScale: Double
+    /// Decoded custom background image assets referenced by `document.background`.
+    public var backgroundAssets: [String: CGImage]
 
     public init(
         document: StudioProjectDocument,
@@ -29,7 +31,8 @@ public struct StudioFrameInputs: Sendable {
         journal: EventJournal,
         screenFrame: @escaping @Sendable (Double) -> CGImage?,
         cameraFrame: @escaping @Sendable (Double) -> CGImage? = { _ in nil },
-        proxyScale: Double = 1
+        proxyScale: Double = 1,
+        backgroundAssets: [String: CGImage] = [:]
     ) {
         self.document = document
         self.timelineTime = timelineTime
@@ -37,6 +40,7 @@ public struct StudioFrameInputs: Sendable {
         self.screenFrame = screenFrame
         self.cameraFrame = cameraFrame
         self.proxyScale = proxyScale
+        self.backgroundAssets = backgroundAssets
     }
 }
 
@@ -207,7 +211,8 @@ public enum StudioRenderGraph {
             let wrapped: (image: CIImage, size: (Int, Int))
             if let style = document.background.style {
                 if let applied = applyBackgroundCI(
-                    averaged, contentWidth: contentWidth, contentHeight: contentHeight, style: style)
+                    averaged, contentWidth: contentWidth, contentHeight: contentHeight,
+                    style: style, assets: inputs.backgroundAssets)
                 {
                     wrapped = applied
                 } else {
@@ -387,7 +392,8 @@ public enum StudioRenderGraph {
         else {
             return nil
         }
-        return applyBackground(foreground, style: inputs.document.background.style)
+        return applyBackground(
+            foreground, style: inputs.document.background.style, assets: inputs.backgroundAssets)
     }
 
     /// Foreground composite (overlays, highlight, zoom) without background wrap

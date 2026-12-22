@@ -118,6 +118,7 @@ final class StudioDocumentController {
             capabilities: StudioCapabilities.resolve(
                 files: loaded.document.source.files, kind: loaded.document.source.kind, mixedAudio: false),
             packageURL: loaded.packageURL)
+        model.backgroundImages = (try? loaded.loadBackgroundAssets()) ?? [:]
         let controller = StudioWindowController(model: model, title: name, exports: exports)
         windows[key] = controller
         controller.onClose = { [weak self] in
@@ -148,16 +149,30 @@ final class StudioDocumentController {
         let files = model.document.source.files
         model.configurePreview(
             screenURL: sources.appendingPathComponent(files.screen),
-            cameraURL: files.camera.map { sources.appendingPathComponent($0) })
-        model.onSave = { [weak self, weak controller] document in
+            cameraURL: files.camera.map { sources.appendingPathComponent($0) },
+            backgroundAssets: model.backgroundImages)
+        model.onSave = { [weak self, weak controller, weak model] document in
             _ = try StudioStore.save(
-                document: document, packageURL: packageURL, appVersion: self?.appVersion ?? "0.1.0")
+                document: document,
+                packageURL: packageURL,
+                appVersion: self?.appVersion ?? "0.1.0",
+                pendingAssets: model?.pendingBackgroundAssets ?? [:])
             self?.unsavedWorkspaces.remove(packageURL.path)
             self?.onRecordProject?(packageURL)
             controller?.refreshDirtyDot()
         }
         model.audioClipProvider = { document, package, time in
             try await Self.renderAudioClip(document: document, packageURL: package, from: time)
+        }
+        model.customBackgroundPicker = {
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = false
+            panel.canChooseDirectories = false
+            panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .bmp]
+            guard panel.runModal() == .OK else {
+                return nil
+            }
+            return panel.url
         }
         controller.setDestinationPicker {
             let panel = NSSavePanel()
@@ -176,7 +191,9 @@ final class StudioDocumentController {
             // edits during rendering create a newer document revision
             // without disturbing the running export.
             let revision = try StudioExportRevision.capture(
-                document: model.document, packageURL: packageURL)
+                document: model.document,
+                packageURL: packageURL,
+                backgroundAssets: model.backgroundImages)
             return { preset, destination, progress, isCancelled in
                 let report = StudioHardware.probe(codec: preset.codec)
                 try await StudioRenderer.export(
