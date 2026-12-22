@@ -2,21 +2,24 @@
 
 Standalone, local-only, zero-network Model Context Protocol (MCP) server exposing OpenCapture's headless SwiftPM engines over newline-delimited JSON-RPC 2.0 on `stdin`/`stdout`.
 
-## Build
+## Build & Binary Locations
 
 ```bash
 swift build -c release -Xswiftc -warnings-as-errors --product opencapture-mcp
 ```
 
-The binary is emitted at `.build/release/opencapture-mcp`.
+- **Release source build:** `.build/release/opencapture-mcp`
+- **Debug source build:** `.build/debug/opencapture-mcp` (from `swift build --product opencapture-mcp`)
+- **GitHub Release archive:** `opencapture-mcp-<version>-arm64.zip` (contains `opencapture-mcp`, `README.md`, and `LICENSE`; if downloaded and ad-hoc signed, remove quarantine with `xattr -dr com.apple.quarantine /abs/path/to/opencapture-mcp` and optionally re-sign with `codesign --force --sign - /abs/path/to/opencapture-mcp`)
 
 ## CLI Flags
 
 - `--allowed-dir <abs-path>`: Read/write root for tool inputs and outputs (repeatable). Required for any tool that writes files.
 - `--allow-read-dir <abs-path>`: Additional read-only root (repeatable).
 - `--allow-history`: Enables read-only `history_list` and `history_report` (reads `index.json` via `NSFileCoordinator`; never mutates history).
-- `--allow-capture`: Enables `capture_display` and `capture_region` using the calling host process's Screen Recording TCC grant (non-prompting preflight).
+- `--allow-capture`: Enables `capture_display` and `capture_region` using the calling host process's Screen Recording TCC grant (non-prompting preflight). The launching host — your terminal app for Grok Build CLI, or Claude Desktop — must have **Screen Recording** enabled in System Settings.
 - `--allow-open-app`: Enables fire-and-forget `open_in_app` handoff via validated `opencapture://` URLs (`annotate`, `pin`, `settings`, consent-gated `record` setup only).
+- `-h`, `--help`: Prints usage to `stderr` and exits `0`.
 
 ## Tools
 
@@ -67,22 +70,58 @@ The binary is emitted at `.build/release/opencapture-mcp`.
 ### Intentionally Deferred / Not in Engine
 - Stateful cross-call undo/redo stacks.
 
-## Client Configuration (Least-Privilege Example)
+## Client Setup
+
+Add `--allow-read-dir <abs-path>`, `--allow-history`, `--allow-capture`, or `--allow-open-app` only when needed. For `--allow-capture`, grant **Screen Recording** to the launching host app (your terminal app for Grok Build CLI, or Claude Desktop).
+
+### Grok Build CLI (`grok`)
+
+**CLI command (fastest):**
+
+```bash
+grok mcp add opencapture -- /abs/path/to/opencapture-mcp --allowed-dir /abs/path/to/workspace
+```
+
+Pass `--scope project` before `opencapture` to save to `.grok/config.toml` instead of user-global `~/.grok/config.toml`. Append opt-in flags such as `--allow-history`, `--allow-capture`, `--allow-open-app`, or `--allow-read-dir <abs-path>` after `--`.
+
+**Manual TOML config** (`~/.grok/config.toml` global, or `.grok/config.toml` project-scoped — native format is TOML with `[mcp_servers.<name>]`, not JSON; a project entry replaces a global entry of the same name completely):
+
+```toml
+[mcp_servers.opencapture]
+command = "/abs/path/to/opencapture-mcp"
+args = ["--allowed-dir", "/abs/path/to/workspace"]
+```
+
+**Verify / manage:**
+
+```bash
+grok mcp list
+grok mcp doctor opencapture
+grok mcp remove opencapture
+grok inspect
+```
+
+### Claude Desktop (macOS)
+
+- Config path: `~/Library/Application Support/Claude/claude_desktop_config.json` (open via **Claude** menu bar → **Settings → Developer → Edit Config**).
+- Use **strict JSON** (merge into existing keys if the file already exists; no trailing commas or comments):
 
 ```json
 {
   "mcpServers": {
     "opencapture": {
-      "command": "/path/to/opencapture/.build/release/opencapture-mcp",
+      "command": "/abs/path/to/opencapture-mcp",
       "args": [
-        "--allowed-dir", "/Users/you/Pictures/OpenCapture"
+        "--allowed-dir",
+        "/abs/path/to/workspace"
       ]
     }
   }
 }
 ```
 
-Add `--allow-history`, `--allow-capture`, or `--allow-open-app` only when needed.
+- Always use absolute paths (GUI apps do not inherit shell `PATH`).
+- **Fully quit (`⌘Q`) and reopen** Claude Desktop for changes to take effect (closing the window alone is not enough).
 
 ## Error Handling
 

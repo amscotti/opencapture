@@ -66,13 +66,50 @@ OpenCapture also ships a standalone, local-only, zero-network Model Context Prot
 - **Studio video**: create/inspect/update Studio `.ocproj` projects including timeline cuts/splits/trims, per-segment speed (`0.25×–8×`), Smart Zoom, timed callouts/arrows/boxes (`calloutOp`), cursor visibility & highlight ring toggle, custom image backgrounds, camera bubble, audio mixing, single-frame rendering, and MP4 export.
 - **Opt-in capabilities**: gated behind explicit flags (`--allow-history`, `--allow-capture`, `--allow-open-app`) with strict `--allowed-dir` / `--allow-read-dir` path policies.
 
-Build from source:
+#### Getting the binary
+
+- **From a GitHub Release:** download `opencapture-mcp-<version>-arm64.zip`, unzip it, and if macOS blocks the ad-hoc binary run:
+
+```bash
+xattr -dr com.apple.quarantine /abs/path/to/opencapture-mcp
+codesign --force --sign - /abs/path/to/opencapture-mcp
+```
+
+- **Build from source:**
 
 ```sh
 swift build -c release -Xswiftc -warnings-as-errors --product opencapture-mcp
 ```
 
-See [Tools/MCP/README.md](Tools/MCP/README.md) for the complete tool reference, CLI flags, security boundaries, and client config example.
+The release binary is emitted at `.build/release/opencapture-mcp`.
+
+#### Connect with Grok Build CLI (`grok`)
+
+```bash
+grok mcp add opencapture -- /abs/path/to/opencapture-mcp --allowed-dir /abs/path/to/workspace
+```
+
+Pass `--scope project` before `opencapture` to save to `.grok/config.toml` instead of `~/.grok/config.toml`. Verify with `grok mcp doctor opencapture`.
+
+#### Connect with Claude Desktop (macOS)
+
+Open **Claude → Settings → Developer → Edit Config** (`~/Library/Application Support/Claude/claude_desktop_config.json`), merge this entry into existing JSON (use absolute paths), then fully quit (`⌘Q`) and reopen Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "opencapture": {
+      "command": "/abs/path/to/opencapture-mcp",
+      "args": [
+        "--allowed-dir",
+        "/abs/path/to/workspace"
+      ]
+    }
+  }
+}
+```
+
+Append `--allow-read-dir <abs-path>`, `--allow-history`, `--allow-capture`, or `--allow-open-app` only when needed. See [Tools/MCP/README.md](Tools/MCP/README.md) for manual TOML config, the complete tool reference, CLI flags, and security boundaries.
 
 Everything above runs locally on your Mac. See the [user guide](docs/guide/README.md) for the full tour, including permissions and troubleshooting.
 
