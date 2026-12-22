@@ -40,7 +40,7 @@ public enum NamingTemplates {
 
     public static func render(_ template: String, context: NamingContext, calendar: Calendar = .current) -> String {
         var output = template
-        let values = valuesByToken(context: context, calendar: calendar)
+        let values = valuesByToken(template: template, context: context, calendar: calendar)
         for (token, value) in values {
             output = output.replacingOccurrences(of: "{\(token)}", with: value)
         }
@@ -62,31 +62,50 @@ public enum NamingTemplates {
         return String(cleaned.prefix(200))
     }
 
-    private static func valuesByToken(context: NamingContext, calendar: Calendar) -> [(String, String)] {
+    private static func valuesByToken(
+        template: String, context: NamingContext, calendar: Calendar
+    ) -> [(String, String)] {
         let date = context.date
-        var utcCalendar = calendar
-        utcCalendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
-        return [
-            ("date", format(date, calendar: calendar, template: "yyyy-MM-dd")),
-            ("time", format(date, calendar: calendar, template: "HH-mm-ss")),
-            ("time12", format(date, calendar: calendar, template: "hh-mm-ss-a")),
-            ("timeUTC", format(date, calendar: utcCalendar, template: "HH-mm-ss") + "Z"),
-            ("month", format(date, calendar: calendar, template: "MM")),
+        let local = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let year = local.year ?? 0
+        let month = local.month ?? 0
+        let day = local.day ?? 0
+        let hour = local.hour ?? 0
+        let minute = local.minute ?? 0
+        let second = local.second ?? 0
+        let hour12 = hour % 12 == 0 ? 12 : hour % 12
+        let period = hour < 12 ? "AM" : "PM"
+        var values: [(String, String)] = [
+            ("date", "\(fourDigits(year))-\(twoDigits(month))-\(twoDigits(day))"),
+            ("time", "\(twoDigits(hour))-\(twoDigits(minute))-\(twoDigits(second))"),
+            ("time12", "\(twoDigits(hour12))-\(twoDigits(minute))-\(twoDigits(second))-\(period)"),
+            ("month", twoDigits(month)),
             ("counter", String(context.counter)),
             ("app", sanitize(context.appName)),
             ("window", sanitize(context.windowTitle)),
             ("text", sanitize(context.customText)),
         ]
+        if template.contains("{timeUTC}") {
+            var utcCalendar = calendar
+            utcCalendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+            let utc = utcCalendar.dateComponents([.hour, .minute, .second], from: date)
+            let utcTime =
+                "\(twoDigits(utc.hour ?? 0))-\(twoDigits(utc.minute ?? 0))-\(twoDigits(utc.second ?? 0))Z"
+            values.append(("timeUTC", utcTime))
+        }
+        return values
     }
 
-    private static func format(_ date: Date, calendar: Calendar, template: String) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        // The formatter's own time zone wins over the calendar's; without
-        // this line UTC tokens render in local time.
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = template
-        return formatter.string(from: date)
+    private static func twoDigits(_ value: Int) -> String {
+        let clamped = max(0, value)
+        return clamped < 10 ? "0\(clamped)" : String(clamped)
+    }
+
+    private static func fourDigits(_ value: Int) -> String {
+        let clamped = max(0, value)
+        if clamped < 10 { return "000\(clamped)" }
+        if clamped < 100 { return "00\(clamped)" }
+        if clamped < 1000 { return "0\(clamped)" }
+        return String(clamped)
     }
 }

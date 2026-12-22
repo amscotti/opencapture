@@ -29,6 +29,25 @@ import Testing
         #expect(rendered == "03-04-05-PM 19-04-05Z 10")
     }
 
+    @Test func rendersTwelveHourMidnightAndNoonBoundaries() {
+        let calendar = Self.calendar()
+        let cases: [(hour: Int, expected: String)] = [
+            (0, "12-00-00-AM 04-00-00Z"),
+            (11, "11-00-00-AM 15-00-00Z"),
+            (12, "12-00-00-PM 16-00-00Z"),
+            (23, "11-00-00-PM 03-00-00Z"),
+        ]
+        for entry in cases {
+            let components = DateComponents(
+                calendar: calendar, timeZone: calendar.timeZone,
+                year: 2026, month: 10, day: 6, hour: entry.hour, minute: 0, second: 0)
+            let date = calendar.date(from: components) ?? Date()
+            let rendered = NamingTemplates.render(
+                "{time12} {timeUTC}", context: NamingContext(date: date), calendar: calendar)
+            #expect(rendered == entry.expected)
+        }
+    }
+
     @Test func rendersCounterAppWindowAndText() {
         let rendered = NamingTemplates.render("{counter} {app} {window} {text}", context: Self.context())
         #expect(rendered == "7 Safari Docs bug")
