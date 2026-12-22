@@ -21,7 +21,10 @@ enum StyleJSONParser {
         return (red, green, blue, alpha)
     }
 
-    static func parseBackgroundStyle(_ dict: [String: JSONRPCValue]) throws -> BackgroundStyle? {
+    static func parseBackgroundStyle(
+        _ dict: [String: JSONRPCValue],
+        imageAssetHandler: ((String) throws -> String)? = nil
+    ) throws -> BackgroundStyle? {
         if let enabled = dict["enabled"] {
             guard let boolValue = enabled.boolValue else {
                 throw MCPProtocolError.invalidParams("background.enabled must be a boolean")
@@ -57,7 +60,19 @@ enum StyleJSONParser {
         let contentOffsetY = try optionalFiniteOrNil(dict, "contentOffsetY")
 
         let fill: BackgroundFillSpec
-        if let colorRaw = dict["color"] {
+        if let imagePathRaw = dict["imagePath"] {
+            guard dict["color"] == nil, dict["designID"] == nil else {
+                throw MCPProtocolError.invalidParams(
+                    "background.imagePath cannot be combined with color or designID")
+            }
+            guard let imagePath = imagePathRaw.stringValue, !imagePath.isEmpty else {
+                throw MCPProtocolError.invalidParams("background.imagePath must be a non-empty string")
+            }
+            guard let imageAssetHandler else {
+                throw MCPProtocolError.invalidParams("background.imagePath is not supported here")
+            }
+            fill = .customImage(assetName: try imageAssetHandler(imagePath))
+        } else if let colorRaw = dict["color"] {
             let color = try parseRGBAColor(colorRaw, defaultColor: (1, 1, 1, 1))
             fill = .color(red: color.r, green: color.g, blue: color.b, alpha: color.a)
         } else if let designRaw = dict["designID"] {

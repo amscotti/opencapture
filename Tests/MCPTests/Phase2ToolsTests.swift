@@ -436,4 +436,93 @@ import UniformTypeIdentifiers
         #expect((exportJSON["byteCount"]?.intValue ?? 0) > 1000)
         #expect(FileManager.default.fileExists(atPath: mp4URL.path))
     }
+
+    @Test func annotateImageAndStudioSupportImageOverlayAndCustomBackground() async throws {
+        let dir = try makeTemporaryTestDirectory()
+        defer { removeTemporaryTestDirectory(dir) }
+        let policy = PathPolicy(config: MCPConfig(allowedWriteDirs: [dir]))
+
+        let baseURL = dir.appendingPathComponent("base.png")
+        let stickerURL = dir.appendingPathComponent("sticker.png")
+        let bgURL = dir.appendingPathComponent("bg.png")
+        let projURL = dir.appendingPathComponent("annotated.ocproj")
+        let outURL = dir.appendingPathComponent("annotated.png")
+
+        let baseImage = try #require(
+            SyntheticCaptureImage.solid(width: 100, height: 80, red: 0.2, green: 0.2, blue: 0.2))
+        let stickerImage = try #require(
+            SyntheticCaptureImage.solid(width: 20, height: 20, red: 1, green: 0, blue: 0))
+        let bgImage = try #require(
+            SyntheticCaptureImage.solid(width: 40, height: 40, red: 0, green: 0, blue: 1))
+        try GuardedImageLoader.normalizeToPNG(baseImage).write(to: baseURL)
+        try GuardedImageLoader.normalizeToPNG(stickerImage).write(to: stickerURL)
+        try GuardedImageLoader.normalizeToPNG(bgImage).write(to: bgURL)
+
+        let annotateResult = try await AnnotateImageTool(policy: policy).call(arguments: [
+            "inputPath": .string(baseURL.path),
+            "outputProjectPath": .string(projURL.path),
+            "outputImagePath": .string(outURL.path),
+            "operations": .array([
+                .object([
+                    "type": .string("image"),
+                    "imagePath": .string(stickerURL.path),
+                    "x": .number(10),
+                    "y": .number(10),
+                    "width": .number(24),
+                    "height": .number(24),
+                    "cornerRadius": .number(4),
+                    "opacity": .number(0.8),
+                ]),
+                .object([
+                    "type": .string("background"),
+                    "imagePath": .string(bgURL.path),
+                    "padding": .number(20),
+                    "shadowRadius": .number(0),
+                ]),
+            ]),
+        ])
+        #expect(!annotateResult.isError)
+        let inspected = try Self.decodeJSON(
+            try await ProjectInspectTool(policy: policy).call(arguments: [
+                "projectPath": .string(projURL.path)
+            ]))
+        #expect(inspected["objectCount"]?.intValue == 1)
+        #expect(inspected["background"]?.objectValue?["fill"]?.objectValue?["kind"]?.stringValue == "customImage")
+
+        let outImage = try GuardedImageLoader.loadImage(from: outURL)
+        let corner = try #require(SyntheticCaptureImage.pixel(outImage, pointX: 2, pointY: 2))
+        #expect(corner.blue > 200 && corner.red < 40)
+
+        // Studio custom background -> render frame verifies pixel color + assets/.
+        let movieURL = dir.appendingPathComponent("clip.mp4")
+        try await Self.makeShortMP4(url: movieURL, width: 128, height: 96, frames: 15)
+        let studioProjURL = dir.appendingPathComponent("studio-bg.ocproj")
+        let studioFrameURL = dir.appendingPathComponent("studio-frame.png")
+        try await EncoderGate.run {
+            _ = try await StudioCreateProjectTool(policy: policy).call(arguments: [
+                "sourcePath": .string(movieURL.path),
+                "outputProjectPath": .string(studioProjURL.path),
+            ])
+            let updated = try Self.decodeJSON(
+                try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(studioProjURL.path),
+                    "overwrite": .bool(true),
+                    "background": .object([
+                        "imagePath": .string(bgURL.path),
+                        "padding": .number(20),
+                        "shadowRadius": .number(0),
+                    ]),
+                ]))
+            #expect(updated["background"]?.objectValue?["fill"]?.objectValue?["kind"]?.stringValue == "customImage")
+            let renderResult = try await StudioRenderFrameTool(policy: policy).call(arguments: [
+                "projectPath": .string(studioProjURL.path),
+                "timelineSeconds": .number(0.1),
+                "outputPath": .string(studioFrameURL.path),
+            ])
+            #expect(!renderResult.isError)
+        }
+        let studioFrame = try GuardedImageLoader.loadImage(from: studioFrameURL)
+        let studioCorner = try #require(SyntheticCaptureImage.pixel(studioFrame, pointX: 2, pointY: 2))
+        #expect(studioCorner.blue > 200 && studioCorner.red < 40)
+    }
 }

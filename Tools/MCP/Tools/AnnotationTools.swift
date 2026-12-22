@@ -74,7 +74,7 @@ public struct AnnotateImageTool: MCPToolHandler {
         MCPToolDefinition(
             name: "annotate_image",
             description:
-                "Opens a local image or .ocproj, applies validated annotation ops (rectangle, filledRectangle, ellipse, arrow, line, pencil, highlighter, text, counter, spotlight, obscure, background, crop, remove), and writes an exported image and/or .ocproj.",
+                "Opens a local image or .ocproj, applies validated annotation ops (rectangle, filledRectangle, ellipse, arrow, line, pencil, highlighter, text, counter, spotlight, obscure, image, background with optional imagePath, crop, remove), and writes an exported image and/or .ocproj.",
             inputSchema: .object([
                 "type": .string("object"),
                 "required": .array([.string("inputPath")]),
@@ -126,7 +126,7 @@ public struct AnnotateImageTool: MCPToolHandler {
         if arguments["operations"] != nil, arguments["operations"]?.arrayValue == nil {
             throw MCPProtocolError.invalidParams("operations must be an array")
         }
-        let operations = try opValues.map { try AnnotationOpParser.parse($0) }
+        let operations = try opValues.map { try AnnotationOpParser.parse($0, policy: policy) }
 
         var project = try AnnotationProjectLoader.load(from: inputURL)
         var document = project.document
@@ -239,9 +239,17 @@ private enum AnnotationProjectLoader {
 
 private enum AnnotationOp {
     case object(AnnotationObject)
+    case image(
+        assetName: String,
+        asset: CGImage,
+        rect: CodableRect?,
+        cornerRadius: Double,
+        opacity: Double,
+        lockAspectRatio: Bool
+    )
     case counter(
         center: CodablePoint, number: Int?, style: CounterStyleID, color: AnnotationColor, diameter: Double)
-    case background(BackgroundState)
+    case background(BackgroundState, asset: (name: String, image: CGImage)?)
     case crop(rect: CodableRect?, expandFill: AnnotationColor?)
     case remove(id: UUID)
 
@@ -251,6 +259,43 @@ private enum AnnotationOp {
             document.objects.append(item)
             document.revision += 1
             return item.id
+        case .image(let assetName, let asset, let explicitRect, let cornerRadius, let opacity, let lockAspectRatio):
+            guard document.imageAssets.count + 2 < ProjectPackageLayout.maxAssetCount else {
+                throw OCError(
+                    code: .projectCorrupt,
+                    details: ["reason": "too-many-assets", "limit": String(ProjectPackageLayout.maxAssetCount)])
+            }
+            document.imageAssets[assetName] = asset
+            let rect: CodableRect
+            if let explicitRect {
+                rect = explicitRect
+            } else {
+                let base = document.baseSize
+                var size = CGSize(width: CGFloat(asset.width), height: CGFloat(asset.height))
+                let longest = max(size.width, size.height, 1)
+                let cap = max(max(base.width, base.height), 1)
+                if longest > cap {
+                    size = CGSize(width: size.width / longest * cap, height: size.height / longest * cap)
+                }
+                rect = CodableRect(
+                    CGRect(
+                        x: (base.width - size.width) / 2,
+                        y: (base.height - size.height) / 2,
+                        width: size.width,
+                        height: size.height))
+            }
+            let id = UUID()
+            let item = AnnotationObject.image(
+                id: id,
+                object: ImageObject(
+                    assetName: assetName,
+                    rect: rect,
+                    cornerRadius: cornerRadius,
+                    opacity: opacity,
+                    lockAspectRatio: lockAspectRatio))
+            document.objects.append(item)
+            document.revision += 1
+            return id
         case .counter(let center, let explicitNumber, let style, let color, let diameter):
             let number = explicitNumber ?? document.nextCounterNumber
             if number >= document.nextCounterNumber {
@@ -264,7 +309,15 @@ private enum AnnotationOp {
             document.objects.append(item)
             document.revision += 1
             return id
-        case .background(let state):
+        case .background(let state, let asset):
+            if let asset {
+                guard document.imageAssets.count + 2 < ProjectPackageLayout.maxAssetCount else {
+                    throw OCError(
+                        code: .projectCorrupt,
+                        details: ["reason": "too-many-assets", "limit": String(ProjectPackageLayout.maxAssetCount)])
+                }
+                document.imageAssets[asset.name] = asset.image
+            }
             document.background = state
             document.revision += 1
             return nil
@@ -294,7 +347,7 @@ private enum AnnotationOp {
 }
 
 private enum AnnotationOpParser {
-    static func parse(_ raw: JSONRPCValue) throws -> AnnotationOp {
+    static func parse(_ raw: JSONRPCValue, policy: PathPolicy) throws -> AnnotationOp {
         guard let dict = raw.objectValue, let type = dict["type"]?.stringValue else {
             throw MCPProtocolError.invalidParams("Each annotation op must be an object with string field 'type'")
         }
@@ -317,9 +370,19 @@ private enum AnnotationOpParser {
             return try parseSpotlight(dict)
         case "obscure":
             return try parseObscure(dict)
+        case "image":
+            return try parseImage(dict, policy: policy)
         case "background":
-            let style = try StyleJSONParser.parseBackgroundStyle(dict)
-            return .background(style.map(BackgroundState.styled) ?? .none)
+            var backgroundAsset: (name: String, image: CGImage)?
+            let style = try StyleJSONParser.parseBackgroundStyle(dict) { rawPath in
+                let url = try policy.validateReadURL(
+                    rawPath, parameter: "background.imagePath", allowedExtensions: PathPolicy.imageExtensions)
+                let loaded = try GuardedImageLoader.loadNormalizedPNG(from: url)
+                let name = "\(ProjectPackageLayout.assetsDirectory)/background-\(UUID().uuidString.lowercased()).png"
+                backgroundAsset = (name: name, image: loaded.image)
+                return name
+            }
+            return .background(style.map(BackgroundState.styled) ?? .none, asset: backgroundAsset)
         case "crop":
             return try parseCrop(dict)
         case "remove":
@@ -330,6 +393,47 @@ private enum AnnotationOpParser {
         default:
             throw MCPProtocolError.invalidParams("Unsupported annotation op type: \(type)")
         }
+    }
+
+    private static func parseImage(_ dict: [String: JSONRPCValue], policy: PathPolicy) throws -> AnnotationOp {
+        guard let rawPath = dict["imagePath"]?.stringValue, !rawPath.isEmpty else {
+            throw MCPProtocolError.invalidParams("image op requires non-empty string field 'imagePath'")
+        }
+        let imageURL = try policy.validateReadURL(
+            rawPath, parameter: "imagePath", allowedExtensions: PathPolicy.imageExtensions)
+        let loaded = try GuardedImageLoader.loadNormalizedPNG(from: imageURL)
+        let assetName = "\(ProjectPackageLayout.assetsDirectory)/image-\(UUID().uuidString.lowercased()).png"
+        let cornerRadius = try StyleJSONParser.optionalNonNegative(dict, "cornerRadius", default: 0)
+        let opacity = try StyleJSONParser.optionalUnit(dict, "opacity", default: 1)
+        let lockAspectRatio: Bool
+        if let rawLock = dict["lockAspectRatio"] {
+            guard let value = rawLock.boolValue else {
+                throw MCPProtocolError.invalidParams("lockAspectRatio must be a boolean")
+            }
+            lockAspectRatio = value
+        } else {
+            lockAspectRatio = true
+        }
+        let rect: CodableRect?
+        if dict["x"] != nil || dict["y"] != nil || dict["width"] != nil || dict["height"] != nil {
+            let x = try StyleJSONParser.optionalFinite(dict, "x", default: 0)
+            let y = try StyleJSONParser.optionalFinite(dict, "y", default: 0)
+            let width = dict["width"]?.doubleValue ?? Double(loaded.image.width)
+            let height = dict["height"]?.doubleValue ?? Double(loaded.image.height)
+            guard width.isFinite, width >= 2, height.isFinite, height >= 2 else {
+                throw MCPProtocolError.invalidParams("image width and height must be finite values >= 2")
+            }
+            rect = CodableRect(x: x, y: y, width: width, height: height)
+        } else {
+            rect = nil
+        }
+        return .image(
+            assetName: assetName,
+            asset: loaded.image,
+            rect: rect,
+            cornerRadius: cornerRadius,
+            opacity: opacity,
+            lockAspectRatio: lockAspectRatio)
     }
 
     private static func parseShape(type: String, dict: [String: JSONRPCValue]) throws -> AnnotationOp {

@@ -146,7 +146,7 @@ public struct StudioUpdateProjectTool: MCPToolHandler {
         MCPToolDefinition(
             name: "studio_update_project",
             description:
-                "Applies validated partial edits to a Studio .ocproj (timelineOp cut/split/trim/resetSegments, zoom keys/clear/generateSmartZoom, cursor, clicks, keys, camera, background, blur, audio) and saves atomically. Pass outputProjectPath to copy or overwrite: true to update in place.",
+                "Applies validated partial edits to a Studio .ocproj (timelineOp cut/split/trim/resetSegments, zoom keys/clear/generateSmartZoom, cursor, clicks, keys, camera, background with optional imagePath, blur, audio) and saves atomically. Pass outputProjectPath to copy or overwrite: true to update in place.",
             inputSchema: .object([
                 "type": .string("object"),
                 "required": .array([.string("projectPath")]),
@@ -191,7 +191,13 @@ public struct StudioUpdateProjectTool: MCPToolHandler {
         let journal = try loaded.loadJournal()
         var document = loaded.document
 
-        try StudioPatchApplier.apply(arguments: arguments, to: &document, journal: journal)
+        var pendingAssets: [String: Data] = [:]
+        try StudioPatchApplier.apply(
+            arguments: arguments,
+            to: &document,
+            journal: journal,
+            policy: policy,
+            pendingAssets: &pendingAssets)
 
         if !inPlace {
             let fileManager = FileManager.default
@@ -203,7 +209,10 @@ public struct StudioUpdateProjectTool: MCPToolHandler {
             try fileManager.copyItem(at: sourceURL, to: destinationURL)
         }
         let saved = try StudioStore.save(
-            document: document, packageURL: destinationURL, appVersion: MCPServer.serverVersion)
+            document: document,
+            packageURL: destinationURL,
+            appVersion: MCPServer.serverVersion,
+            pendingAssets: pendingAssets)
         return .json(StudioJSON.projectSummary(saved))
     }
 }
@@ -277,13 +286,15 @@ public struct StudioRenderFrameTool: MCPToolHandler {
         }
         let capturedScreen = screenImage
         let capturedCamera = cameraImage
+        let backgroundAssets = try loaded.loadBackgroundAssets()
         let inputs = StudioFrameInputs(
             document: loaded.document,
             timelineTime: timelineSeconds,
             journal: journal,
             screenFrame: { _ in capturedScreen },
             cameraFrame: { _ in capturedCamera },
-            proxyScale: 1)
+            proxyScale: 1,
+            backgroundAssets: backgroundAssets)
         let rendered: CGImage?
         if let postScale {
             rendered = StudioRenderGraph.renderFull(inputs, postScale: postScale)
@@ -402,7 +413,11 @@ public struct StudioExportVideoTool: MCPToolHandler {
 
 private enum StudioPatchApplier {
     static func apply(
-        arguments: [String: JSONRPCValue], to document: inout StudioProjectDocument, journal: EventJournal
+        arguments: [String: JSONRPCValue],
+        to document: inout StudioProjectDocument,
+        journal: EventJournal,
+        policy: PathPolicy,
+        pendingAssets: inout [String: Data]
     ) throws {
         if let rawTimeline = arguments["timelineOp"] {
             try applyTimelineOp(rawTimeline, to: &document)
@@ -426,7 +441,18 @@ private enum StudioPatchApplier {
             guard let bgDict = rawBackground.objectValue else {
                 throw MCPProtocolError.invalidParams("background must be an object")
             }
-            document.background.style = try StyleJSONParser.parseBackgroundStyle(bgDict)
+            var loadedAsset: (name: String, data: Data)?
+            document.background.style = try StyleJSONParser.parseBackgroundStyle(bgDict) { rawPath in
+                let url = try policy.validateReadURL(
+                    rawPath, parameter: "background.imagePath", allowedExtensions: PathPolicy.imageExtensions)
+                let loaded = try StudioStore.loadBackgroundAsset(from: url)
+                let name = "\(StudioPackageLayout.assetsDirectory)/background-\(UUID().uuidString.lowercased()).png"
+                loadedAsset = (name: name, data: loaded.pngData)
+                return name
+            }
+            if let loadedAsset {
+                pendingAssets[loadedAsset.name] = loadedAsset.data
+            }
         }
         if let rawBlur = arguments["blur"] {
             try applyBlur(rawBlur, to: &document)

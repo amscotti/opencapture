@@ -7,13 +7,7 @@ import OCSettings
 
 enum ImageIOHelpers {
     static func loadCGImage(from url: URL) throws -> CGImage {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-            throw OCError(code: .fileNotFound, details: ["reason": "image-source-failed"])
-        }
-        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            throw OCError(code: .projectCorrupt, details: ["reason": "image-decode-failed"])
-        }
-        return image
+        try GuardedImageLoader.loadImage(from: url)
     }
 
     static func parseFormat(_ raw: String?) throws -> ExportImageFormat {

@@ -34,7 +34,8 @@ The binary is emitted at `.build/release/opencapture-mcp`.
     - `counter` (`x`, `y`, `number?`, `style?`: `filledCircle|ring|roundedSquare`, `color?`, `diameter?`)
     - `spotlight` (`x`, `y`, `width`, `height`, `cornerRadius?`, `dimAlpha?`)
     - `obscure` (`x`, `y`, `width`, `height`, `effect?`: `pixelate|blur|opaqueFill`, `intensity?`, `color?`)
-    - `background` (`enabled?: false` to clear, or `color?` / `designID?`, `padding?`, `alignment?`, `aspect?`, `cornerRadius?`, `shadowRadius?`, `shadowOpacity?`, `shadowOffsetY?`, `contentOffsetX?`, `contentOffsetY?`)
+    - `image` (`imagePath`, `x?`, `y?`, `width?`, `height?`, `cornerRadius?`, `opacity?`, `lockAspectRatio?`) — validated via `PathPolicy` + bounded decode and PNG-normalized into `assets/`
+    - `background` (`enabled?: false` to clear, or `color?` / `designID?` / `imagePath?`, `padding?`, `alignment?`, `aspect?`, `cornerRadius?`, `shadowRadius?`, `shadowOpacity?`, `shadowOffsetY?`, `contentOffsetX?`, `contentOffsetY?`)
     - `crop` (`reset?: true` or `x`, `y`, `width`, `height`, plus optional `expandFill?`)
     - `remove` (`id`: UUID of an existing annotation object)
 - `export_image` — Renders and exports an image or `.ocproj` to `png|jpeg|heic` (refuses `webp` with `OC-EXP-002`).
@@ -51,7 +52,7 @@ The binary is emitted at `.build/release/opencapture-mcp`.
   - `clicks`: `{enabled?, style?: {color?, diameter?, filled?, animate?}}`
   - `keys`: `{visible?, shortcutsOnly?}`
   - `camera`: `{shape?: "circle"|"square"|"rectangle", rect?, mirrored?, fullscreen?, visible?}` (requires camera track)
-  - `background`: same schema as annotation `background` (`enabled: false` clears)
+  - `background`: same schema as annotation `background` (`enabled: false` clears; `imagePath` PNG-normalizes into Studio `assets/`)
   - `blur`: `{intensity?, shutterAngle?, maxSamples?}`
   - `audio`: `{micMuted?, micGain?, systemMuted?, systemGain?, mixedMuted?, mixedGain?, mono?}`
 - `studio_render_frame` — Renders one timeline frame through `StudioRenderGraph` to a local image file.
@@ -64,7 +65,6 @@ The binary is emitted at `.build/release/opencapture-mcp`.
 
 ### Intentionally Deferred / Not in Engine
 - Speed segments / variable playback rate (`StudioSegment` stores only `id`, `sourceStart`, `sourceEnd`).
-- Embedded image overlay op (`AnnotationObject.image`) and custom background image assets (`BackgroundFillSpec.customImage`).
 - Stateful cross-call undo/redo stacks.
 
 ## Client Configuration (Least-Privilege Example)
