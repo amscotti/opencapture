@@ -36,7 +36,71 @@ enum ScrollTextBenchmarkMeasure {
             _ = try? stitcher.append(second)
             _ = try? stitcher.render()
         }
-        return [match, stitch]
+        let compare = CaptureBenchmark.bench(
+            name: "scroll-frame-compare", fixture: "800x600 FrameComparator.areSameFrame", runs: 20, warmup: 2
+        ) {
+            _ = FrameComparator.areSameFrame(first, second)
+        }
+        let bandedPage = CaptureBenchmark.require(
+            renderBandedPage(width: 420, height: 1600), what: "banded-scroll-page")
+        let tailA = CaptureBenchmark.require(
+            bandedPage.cropping(to: CGRect(x: 0, y: 1272, width: 420, height: 320)), what: "tail-a")
+        let tailB = CaptureBenchmark.require(
+            bandedPage.cropping(to: CGRect(x: 0, y: 1280, width: 420, height: 320)), what: "tail-b")
+        let subThreshold = CaptureBenchmark.bench(
+            name: "scroll-match-subthreshold", fixture: "420x320 banded, 8px tail shift", runs: 10, warmup: 1
+        ) {
+            _ = ScrollOverlap.match(
+                previous: tailA, next: tailB, axis: .vertical, limits: ScrollLimits(),
+                expectedShiftPixels: 106)
+        }
+        let multiPage = CaptureBenchmark.require(
+            renderScrollPage(width: 800, height: 2200), what: "multi-scroll-page")
+        let multiFrames = (0..<5).map { idx in
+            CaptureBenchmark.require(
+                multiPage.cropping(to: CGRect(x: 0, y: idx * 400, width: 800, height: 600)),
+                what: "multi-frame-\(idx)")
+        }
+        let multiStitch = CaptureBenchmark.bench(
+            name: "scroll-stitch-multi", fixture: "5x 800x600 vertical append + render", runs: 5, warmup: 1
+        ) {
+            var stitcher = ScrollStitcher(axis: .vertical, limits: ScrollLimits())
+            for frame in multiFrames {
+                _ = try? stitcher.append(frame, expectedShiftPixels: 400)
+            }
+            _ = try? stitcher.render()
+        }
+        return [match, stitch, compare, subThreshold, multiStitch]
+    }
+
+    private static func renderBandedPage(width: Int, height: Int) -> CGImage? {
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        for row in 0..<height {
+            let band = row / 32
+            let r = UInt8((band * 73 + 31) % 211)
+            let g = UInt8((band * 97 + 47) % 211)
+            let b = UInt8((band * 131 + 19) % 211)
+            let labelBand = (row % 32) >= 10 && (row % 32) <= 20
+            let labelX = 20 + (band * 17) % 160
+            for column in 0..<width {
+                let inLabel = labelBand && column >= labelX && column < labelX + 56
+                let base = (row * width + column) * 4
+                pixels[base] = inLabel ? 250 : r
+                pixels[base + 1] = inLabel ? 250 : g
+                pixels[base + 2] = inLabel ? 250 : b
+                pixels[base + 3] = 255
+            }
+        }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let provider = CGDataProvider(data: Data(pixels) as CFData)
+        else {
+            return nil
+        }
+        return CGImage(
+            width: width, height: height,
+            bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+            space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
     private static func measureText() async -> [CaptureBenchmark.ScenarioResult] {
@@ -44,19 +108,23 @@ enum ScrollTextBenchmarkMeasure {
             renderTextLine("Benchmark line 0123456789 OpenCapture"), what: "text-line")
         let recognizer = VisionTextRecognizer()
         _ = try? await recognizer.recognize(line)
+        let rssBefore = CaptureBenchmark.currentRSSBytes()
         var samples: [Double] = []
         for _ in 0..<5 {
             let start = CFAbsoluteTimeGetCurrent()
             _ = try? await recognizer.recognize(line)
             samples.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
         }
+        let rssAfter = CaptureBenchmark.currentRSSBytes()
         samples.sort()
         let stats = CaptureBenchmark.Stats(
             runs: 5, warmup: 1,
             minMs: samples.first ?? 0,
             p50Ms: CaptureBenchmark.percentile(samples, 0.50),
             p95Ms: CaptureBenchmark.percentile(samples, 0.95),
-            meanMs: samples.reduce(0, +) / Double(max(samples.count, 1)))
+            maxMs: samples.last ?? 0,
+            meanMs: samples.reduce(0, +) / Double(max(samples.count, 1)),
+            rssDeltaBytes: rssAfter - rssBefore)
         return [
             CaptureBenchmark.ScenarioResult(
                 name: "ocr-recognize", fixture: "one text line, accurate",

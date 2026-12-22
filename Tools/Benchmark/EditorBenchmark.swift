@@ -68,7 +68,19 @@ enum EditorBenchmarkMeasure {
                 content: content,
                 style: BackgroundStyle(fill: .library(designID: "linear-dusk"), padding: 48))
         }
-        return [waves]
+        let shadowed = CaptureBenchmark.bench(
+            name: "editor-bg-shadow-compose",
+            fixture: "1280x720 + padding/corner/shadow",
+            runs: 10, warmup: 1
+        ) {
+            _ = BackgroundRenderer.compose(
+                content: CaptureBenchmark.require(
+                    CaptureBenchmark.renderFixture(width: 1280, height: 720), what: "shadow-content"),
+                style: BackgroundStyle(
+                    fill: .library(designID: "linear-dusk"), padding: 48,
+                    contentCornerRadius: 12, shadowRadius: 20, shadowOpacity: 0.4, shadowOffsetY: 8))
+        }
+        return [waves, shadowed]
     }
 
     private static func measureInteractive() -> [CaptureBenchmark.ScenarioResult] {

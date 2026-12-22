@@ -10,8 +10,10 @@ import OCRecording
 /// capture permission and is reported as gui-required, never
 /// fabricated.
 enum RecordingBenchmarkMeasure {
-    static func measureRecording() -> [CaptureBenchmark.ScenarioResult] {
-        measureComposite() + measureGIF() + measureJournal() + measureMix() + measureInteractive()
+    static func measureRecording() async -> [CaptureBenchmark.ScenarioResult] {
+        let bundle = await measureBundleCopy()
+        return measureComposite() + measureGIF() + measureJournal() + measureMix() + bundle
+            + measureInteractive()
     }
 
     /// One composited output frame: 1280×720 screen plus camera
@@ -113,6 +115,37 @@ enum RecordingBenchmarkMeasure {
             _ = AudioSampleMath.toMono(mixed)
         }
         return [mix]
+    }
+
+    private static func measureBundleCopy() async -> [CaptureBenchmark.ScenarioResult] {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bench-bundle-\(UUID().uuidString)", isDirectory: true)
+        let staged = root.appendingPathComponent("take.staging", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: true)
+            try Data(count: 5 * 1024 * 1024).write(
+                to: staged.appendingPathComponent(SourceBundleLayout.screenTrack))
+            try Data(#"{"startedAt":"2026-12-22T00:00:00Z"}"#.utf8).write(
+                to: staged.appendingPathComponent(SourceBundleLayout.inProgressMarker))
+            try Data(#"{"version":1}"#.utf8).write(
+                to: staged.appendingPathComponent(SourceBundleLayout.manifestFilename))
+        } catch {
+            return [
+                CaptureBenchmark.ScenarioResult(
+                    name: "recording-bundle-copy", fixture: "5MB .staging commitBundle",
+                    stats: nil, status: "failed: \(error)")
+            ]
+        }
+        let result = await StudioBenchmarkMeasure.benchAsync(
+            name: "recording-bundle-copy", fixture: "5MB .staging commitBundle",
+            runs: 10, warmup: 1
+        ) {
+            let dest = root.appendingPathComponent("out-\(UUID().uuidString).ocrec", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: dest) }
+            try await RecordingFinalizer.commitBundle(staged: staged, destination: dest)
+        }
+        return [result]
     }
 
     private static func measureInteractive() -> [CaptureBenchmark.ScenarioResult] {

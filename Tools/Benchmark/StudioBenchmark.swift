@@ -170,12 +170,15 @@ enum StudioBenchmarkMeasure {
             document.blur = MotionBlurSettings(intensity: 0.5, maxSamples: 4)
             let revision = try StudioExportRevision.capture(document: document, packageURL: package)
             let report = StudioHardware.probe(codec: StudioExportPreset.landscape.codec)
+            let rssBefore = CaptureBenchmark.currentRSSBytes()
             let start = CFAbsoluteTimeGetCurrent()
             try await StudioRenderer.export(
                 revision: revision, preset: .landscape, outputURL: output)
             let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
+            let rssAfter = CaptureBenchmark.currentRSSBytes()
             let stats = CaptureBenchmark.Stats(
-                runs: 1, warmup: 0, minMs: elapsed, p50Ms: elapsed, p95Ms: elapsed, meanMs: elapsed)
+                runs: 1, warmup: 0, minMs: elapsed, p50Ms: elapsed, p95Ms: elapsed,
+                maxMs: elapsed, meanMs: elapsed, rssDeltaBytes: rssAfter - rssBefore)
             return CaptureBenchmark.ScenarioResult(
                 name: "studio-export-3min",
                 fixture: "3min 1080p codec=\(StudioExportPreset.landscape.codec.rawValue) "
@@ -258,6 +261,8 @@ enum StudioBenchmarkMeasure {
             try? await work()
         }
         var samples: [Double] = []
+        samples.reserveCapacity(runs)
+        let rssBefore = CaptureBenchmark.currentRSSBytes()
         for _ in 0..<runs {
             let start = CFAbsoluteTimeGetCurrent()
             do {
@@ -268,13 +273,16 @@ enum StudioBenchmarkMeasure {
             }
             samples.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
         }
+        let rssAfter = CaptureBenchmark.currentRSSBytes()
         samples.sort()
         let stats = CaptureBenchmark.Stats(
             runs: runs, warmup: warmup,
             minMs: samples.first ?? 0,
             p50Ms: CaptureBenchmark.percentile(samples, 0.50),
             p95Ms: CaptureBenchmark.percentile(samples, 0.95),
-            meanMs: runs > 0 ? samples.reduce(0, +) / Double(runs) : 0)
+            maxMs: samples.last ?? 0,
+            meanMs: runs > 0 ? samples.reduce(0, +) / Double(runs) : 0,
+            rssDeltaBytes: rssAfter - rssBefore)
         return CaptureBenchmark.ScenarioResult(name: name, fixture: fixture, stats: stats, status: "measured")
     }
 }

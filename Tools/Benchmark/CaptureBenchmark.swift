@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 import Foundation
 import OCBackground
 import OCCapture
@@ -17,7 +18,9 @@ struct CaptureBenchmark {
         let minMs: Double
         let p50Ms: Double
         let p95Ms: Double
+        let maxMs: Double
         let meanMs: Double
+        let rssDeltaBytes: Int64
     }
 
     struct ScenarioResult: Encodable {
@@ -31,6 +34,7 @@ struct CaptureBenchmark {
         let tool: String
         let hostOS: String
         let arch: String
+        let peakRSSBytes: Int64
         let scenarios: [ScenarioResult]
     }
 
@@ -54,9 +58,12 @@ struct CaptureBenchmark {
         let scopes = requestedSuites(for: filter)
         let capture = scopes.contains(.capture) ? await measurePure() : []
         let editor = scopes.contains(.editor) ? EditorBenchmarkMeasure.measureEditor() : []
-        let recording = scopes.contains(.recording) ? RecordingBenchmarkMeasure.measureRecording() : []
+        let recording = scopes.contains(.recording) ? await RecordingBenchmarkMeasure.measureRecording() : []
         let studio = scopes.contains(.studio) ? await StudioBenchmarkMeasure.measureStudio() : []
-        emit(capture: capture, editor: editor, recording: recording, studio: studio, filter: filter)
+        let history = scopes.contains(.history) ? await HistoryBenchmarkMeasure.measureHistory() : []
+        emit(
+            capture: capture, editor: editor, recording: recording, studio: studio, history: history,
+            filter: filter)
     }
 
     private static func measurePure() async -> [ScenarioResult] {
@@ -130,7 +137,7 @@ struct CaptureBenchmark {
 
     private static func emit(
         capture: [ScenarioResult], editor: [ScenarioResult], recording: [ScenarioResult],
-        studio: [ScenarioResult], filter: String?
+        studio: [ScenarioResult], history: [ScenarioResult], filter: String?
     ) {
         let filtered: [ScenarioResult]
         if let filter {
@@ -143,21 +150,24 @@ struct CaptureBenchmark {
                 filtered = recording
             case "studio":
                 filtered = studio
+            case "history":
+                filtered = history
             default:
-                filtered = (capture + editor + recording + studio).filter { $0.name == filter }
+                filtered = (capture + editor + recording + studio + history).filter { $0.name == filter }
                 if filtered.isEmpty {
                     fputs("unknown scenario: \(filter)\n", stderr)
                     exit(2)
                 }
             }
         } else {
-            filtered = capture + editor + recording + studio
+            filtered = capture + editor + recording + studio + history
         }
         let process = ProcessInfo.processInfo
         let report = Report(
             tool: "capture-benchmark",
             hostOS: process.operatingSystemVersionString,
             arch: archName(),
+            peakRSSBytes: currentRSSBytes(),
             scenarios: filtered)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -166,8 +176,11 @@ struct CaptureBenchmark {
         }
         for result in filtered {
             if let stats = result.stats {
+                let rssMB = Double(stats.rssDeltaBytes) / 1_048_576
                 fputs(
-                    "\(result.name): p50=\(format(stats.p50Ms))ms p95=\(format(stats.p95Ms))ms mean=\(format(stats.meanMs))ms\n",
+                    "\(result.name): min=\(format(stats.minMs))ms p50=\(format(stats.p50Ms))ms "
+                        + "p95=\(format(stats.p95Ms))ms max=\(format(stats.maxMs))ms "
+                        + "rssΔ=\(String(format: "%+.2f", rssMB))MB\n",
                     stderr)
             } else {
                 fputs("\(result.name): \(result.status)\n", stderr)
@@ -179,6 +192,7 @@ struct CaptureBenchmark {
         for _ in 0..<warmup {
             work()
         }
+        let rssBefore = currentRSSBytes()
         var samples: [Double] = []
         samples.reserveCapacity(runs)
         for _ in 0..<runs {
@@ -186,6 +200,7 @@ struct CaptureBenchmark {
             work()
             samples.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
         }
+        let rssAfter = currentRSSBytes()
         samples.sort()
         let sum = samples.reduce(0, +)
         let stats = Stats(
@@ -193,8 +208,21 @@ struct CaptureBenchmark {
             minMs: samples.first ?? 0,
             p50Ms: percentile(samples, 0.50),
             p95Ms: percentile(samples, 0.95),
-            meanMs: runs > 0 ? sum / Double(runs) : 0)
+            maxMs: samples.last ?? 0,
+            meanMs: runs > 0 ? sum / Double(runs) : 0,
+            rssDeltaBytes: rssAfter - rssBefore)
         return ScenarioResult(name: name, fixture: fixture, stats: stats, status: "measured")
+    }
+
+    static func currentRSSBytes() -> Int64 {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size) / 4
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int64(info.resident_size) : 0
     }
 
     static func percentile(_ sorted: [Double], _ fraction: Double) -> Double {
@@ -278,14 +306,17 @@ extension CaptureBenchmark {
         case editor
         case recording
         case studio
+        case history
     }
 
     private static let recordingScenarios: Set<String> = [
-        "composite-frame", "gif-frame-encode", "journal-append-query", "audio-mix-1s", "recording-10min",
+        "composite-frame", "gif-frame-encode", "journal-append-query", "audio-mix-1s",
+        "recording-bundle-copy", "recording-10min",
     ]
 
     private static let editorScenarios: Set<String> = [
-        "editor-open-4k", "editor-rerender", "editor-tile-20k", "editor-background-compose", "editor-pan-zoom-8k",
+        "editor-open-4k", "editor-rerender", "editor-tile-20k", "editor-background-compose",
+        "editor-bg-shadow-compose", "editor-pan-zoom-8k",
     ]
 
     private static let studioScenarios: Set<String> = [
@@ -294,9 +325,13 @@ extension CaptureBenchmark {
         "studio-export-effects", "studio-export-3min",
     ]
 
+    private static let historyScenarios: Set<String> = [
+        "history-thumbnail-png", "history-load-and-report",
+    ]
+
     private static func requestedSuites(for filter: String?) -> Set<SuiteScope> {
         guard let filter else {
-            return [.capture, .editor, .recording, .studio]
+            return [.capture, .editor, .recording, .studio, .history]
         }
         switch filter {
         case "capture":
@@ -307,15 +342,20 @@ extension CaptureBenchmark {
             return [.recording]
         case "studio":
             return [.studio]
+        case "history":
+            return [.history]
         default:
             if editorScenarios.contains(filter) || filter.hasPrefix("editor-") {
                 return [.editor]
             }
-            if recordingScenarios.contains(filter) {
+            if recordingScenarios.contains(filter) || filter.hasPrefix("recording-") {
                 return [.recording]
             }
             if studioScenarios.contains(filter) || filter.hasPrefix("studio-") {
                 return [.studio]
+            }
+            if historyScenarios.contains(filter) || filter.hasPrefix("history-") {
+                return [.history]
             }
             return [.capture]
         }

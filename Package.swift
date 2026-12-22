@@ -80,8 +80,8 @@ let package = Package(
         .executableTarget(
             name: "capture-benchmark",
             dependencies: [
-                "OCAnnotation", "OCBackground", "OCCapture", "OCCore", "OCExport", "OCRecording",
-                "OCScroll", "OCSettings", "OCStudio", "OCText",
+                "OCAnnotation", "OCBackground", "OCCapture", "OCCore", "OCExport", "OCHistory",
+                "OCRecording", "OCScroll", "OCSettings", "OCStudio", "OCText",
             ],
             path: "Tools/Benchmark"
         ),
