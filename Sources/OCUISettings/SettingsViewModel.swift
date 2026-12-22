@@ -76,7 +76,7 @@ public enum ShortcutTitles {
     }
 }
 
-/// Status-chip text for each permission state.
+/// Status-chip text and icon for each permission state (never color-alone).
 public enum PermissionChipText {
     public static func text(for status: PermissionStatus) -> String {
         switch status {
@@ -87,16 +87,27 @@ public enum PermissionChipText {
         case .unavailable: return OCUIStrings.statusUnavailable
         }
     }
+
+    public static func symbol(for status: PermissionStatus) -> String {
+        switch status {
+        case .granted: return "checkmark.circle.fill"
+        case .denied: return "xmark.circle.fill"
+        case .requestNeeded: return "exclamationmark.circle.fill"
+        case .unknown: return "questionmark.circle"
+        case .unavailable: return "minus.circle"
+        }
+    }
 }
 
-/// Titles and explanations for the onboarding permission cards.
+/// Titles, explanations, icons, and requirements for permission cards.
 public enum PermissionCardText {
     public static func title(for kind: PermissionKind) -> String {
         switch kind {
         case .screenRecording: return OCUIStrings.screenTitle
         case .microphone: return OCUIStrings.micTitle
         case .camera: return OCUIStrings.cameraTitle
-        case .inputMonitoring, .accessibility: return kind.rawValue
+        case .inputMonitoring: return OCUIStrings.inputMonitoringTitle
+        case .accessibility: return OCUIStrings.accessibilityTitle
         }
     }
 
@@ -105,8 +116,38 @@ public enum PermissionCardText {
         case .screenRecording: return OCUIStrings.screenWhy
         case .microphone: return OCUIStrings.micWhy
         case .camera: return OCUIStrings.cameraWhy
-        case .inputMonitoring, .accessibility: return OCUIStrings.optionalPermissionsNote
+        case .inputMonitoring: return OCUIStrings.inputMonitoringWhy
+        case .accessibility: return OCUIStrings.accessibilityWhy
         }
+    }
+
+    public static func symbol(for kind: PermissionKind) -> String {
+        switch kind {
+        case .screenRecording: return "rectangle.dashed.badge.record"
+        case .microphone: return "mic.fill"
+        case .camera: return "camera.fill"
+        case .inputMonitoring: return "keyboard"
+        case .accessibility: return "accessibility"
+        }
+    }
+
+    public static func isRequired(for kind: PermissionKind) -> Bool {
+        kind == .screenRecording
+    }
+
+    public static func requirementLabel(for kind: PermissionKind) -> String {
+        isRequired(for: kind) ? OCUIStrings.permissionRequired : OCUIStrings.permissionOptional
+    }
+
+    public static func settingsPane(for kind: PermissionKind) -> SystemSettingsPane {
+        SystemSettingsPane.forPermission(kind)
+    }
+}
+
+/// Builds drag payloads for dragging the app bundle into System Settings.
+public enum PermissionDragPayload {
+    public static func itemProvider(for bundleURL: URL) -> NSItemProvider {
+        NSItemProvider(object: bundleURL as NSURL)
     }
 }
 
@@ -277,12 +318,31 @@ public final class SettingsViewModel {
 
     // MARK: - Onboarding and permissions
 
+    public var appBundleURL: URL {
+        Bundle.main.bundleURL
+    }
+
+    public func refreshPermissions() async {
+        permissions = await permissionService.refresh()
+    }
+
     public func requestPermission(_ kind: PermissionKind) async {
         permissions = await permissionService.request(kind)
     }
 
     public func openSystemSettings(_ pane: SystemSettingsPane) {
         SystemSettingsLinks.open(pane)
+    }
+
+    public func revealAppInFinder() {
+        revealInFinder(appBundleURL)
+    }
+
+    public func copyAppPathToPasteboard() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(appBundleURL.path, forType: .string)
+        toastCenter.show(OCUIStrings.appPathCopied)
     }
 
     /// Maps a presented error's stable ID to its System Settings recovery pane.

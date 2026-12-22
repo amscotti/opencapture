@@ -65,7 +65,7 @@
                 records = try await localValidationCases(
                     records: records, display: display, image: image, resultDir: resultDir)
                 try checkpoint("settings-presentation", records: records, dir: resultDir)
-                records.append(await settingsCase())
+                records.append(await settingsCase(resultDir: resultDir))
                 try checkpoint("pin-history", records: records, dir: resultDir)
                 records.append(try await pinHistoryCase(image: image, display: display, resultDir: resultDir))
                 records = try await documentCases(records: records, image: image, resultDir: resultDir)

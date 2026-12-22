@@ -219,6 +219,7 @@ public enum OCUIStrings {
     public static var revealProjects: String { text("prefs.general.reveal.projects") }
     public static var revealPins: String { text("prefs.general.reveal.pins") }
     public static var revealTemp: String { text("prefs.general.reveal.temp") }
+    public static var permissionsSection: String { text("prefs.general.permissionsSection") }
 
     // MARK: - Shortcuts pane
 
@@ -263,5 +264,19 @@ public enum OCUIStrings {
     public static var micWhy: String { text("onboarding.mic.why") }
     public static var cameraTitle: String { text("onboarding.camera.title") }
     public static var cameraWhy: String { text("onboarding.camera.why") }
+    public static var inputMonitoringTitle: String { text("onboarding.inputMonitoring.title") }
+    public static var inputMonitoringWhy: String { text("onboarding.inputMonitoring.why") }
+    public static var accessibilityTitle: String { text("onboarding.accessibility.title") }
+    public static var accessibilityWhy: String { text("onboarding.accessibility.why") }
+    public static var permissionRequired: String { text("onboarding.required") }
+    public static var permissionOptional: String { text("onboarding.optional") }
+    public static var permissionsHeader: String { text("onboarding.permissionsHeader") }
+    public static var refreshPermissions: String { text("onboarding.refresh") }
+    public static var relaunchNote: String { text("onboarding.relaunchNote") }
+    public static var dragAppTitle: String { text("onboarding.drag.title") }
+    public static var dragAppHelp: String { text("onboarding.drag.help") }
+    public static var revealAppInFinder: String { text("onboarding.revealInFinder") }
+    public static var copyAppPath: String { text("onboarding.copyPath") }
+    public static var appPathCopied: String { text("onboarding.pathCopied") }
     public static var optionalPermissionsNote: String { text("onboarding.optionalNote") }
 }

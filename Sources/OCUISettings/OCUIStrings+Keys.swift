@@ -98,6 +98,7 @@ extension OCUIStrings {
             "prefs.general.hideMenuBarIconHelp", "prefs.general.sounds", "prefs.general.soundsHelp",
             "prefs.general.dataSection", "prefs.general.dataHelp", "prefs.general.reveal.history",
             "prefs.general.reveal.projects", "prefs.general.reveal.pins", "prefs.general.reveal.temp",
+            "prefs.general.permissionsSection",
             "prefs.shortcuts.title", "prefs.shortcuts.help", "prefs.shortcuts.futureNote",
             "prefs.shortcuts.recorder.placeholder", "prefs.shortcuts.recorder.recording",
             "prefs.shortcuts.recorder.clear", "prefs.shortcuts.showSettings",
@@ -158,6 +159,12 @@ extension OCUIStrings {
             "onboarding.status.needed", "onboarding.status.unknown", "onboarding.status.unavailable",
             "onboarding.screen.title", "onboarding.screen.why", "onboarding.mic.title",
             "onboarding.mic.why", "onboarding.camera.title", "onboarding.camera.why",
+            "onboarding.inputMonitoring.title", "onboarding.inputMonitoring.why",
+            "onboarding.accessibility.title", "onboarding.accessibility.why",
+            "onboarding.required", "onboarding.optional", "onboarding.permissionsHeader",
+            "onboarding.refresh", "onboarding.relaunchNote",
+            "onboarding.drag.title", "onboarding.drag.help",
+            "onboarding.revealInFinder", "onboarding.copyPath", "onboarding.pathCopied",
             "onboarding.optionalNote",
         ]
     }

@@ -1,12 +1,13 @@
+import AppKit
 import OCDesign
 import OCPlatform
 import SwiftUI
 
-/// First-launch onboarding: welcome copy plus permission cards with live
-/// status chips, why-copy, and grant buttons. File import, editing, and
-/// export stay usable without any grant; capture paths re-check at use
-/// time. Status re-checks automatically — there is no manual re-check
-/// button to go stale.
+/// First-launch onboarding: welcome copy plus live permission cards for
+/// every `PermissionKind`, a draggable app tile for System Settings, and
+/// grant/open links. File import, editing, and export stay usable without
+/// any grant; capture paths re-check at use time. Status refreshes
+/// automatically on activation and via the explicit refresh action.
 public struct OnboardingView: View {
     @Bindable private var model: SettingsViewModel
     private let onOpenSettings: () -> Void
@@ -29,31 +30,46 @@ public struct OnboardingView: View {
                     promise(text: OCUIStrings.onboardingLocal, symbol: "macbook")
                     promise(text: OCUIStrings.onboardingFree, symbol: "gift")
                 }
-                .padding(.top, OCDesignTokens.Geometry.paddingS)
+                .padding(.top, OCDesignTokens.Geometry.paddingXS)
             }
             Divider()
-            PermissionCardView(
-                kind: .screenRecording,
-                status: model.permissions?.status(.screenRecording) ?? .unknown,
-                onGrant: { Task { await model.requestPermission(.screenRecording) } },
-                onOpenSettings: { model.openSystemSettings(.screenRecording) })
-            PermissionCardView(
-                kind: .microphone,
-                status: model.permissions?.status(.microphone) ?? .unknown,
-                onGrant: { Task { await model.requestPermission(.microphone) } },
-                onOpenSettings: { model.openSystemSettings(.microphone) })
-            PermissionCardView(
-                kind: .camera,
-                status: model.permissions?.status(.camera) ?? .unknown,
-                onGrant: { Task { await model.requestPermission(.camera) } },
-                onOpenSettings: { model.openSystemSettings(.camera) })
-            Text(OCUIStrings.optionalPermissionsNote)
-                .font(OCDesignTokens.Font.caption)
-                .foregroundStyle(.secondary)
-            Text(OCUIStrings.onboardingPartialNote)
-                .font(OCDesignTokens.Font.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
+            HStack {
+                Text(OCUIStrings.permissionsHeader)
+                    .font(OCDesignTokens.Font.headline)
+                Spacer()
+                Button {
+                    Task {
+                        await model.refreshPermissions()
+                    }
+                } label: {
+                    Label(OCUIStrings.refreshPermissions, systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingS) {
+                    AppDragTileView(
+                        bundleURL: model.appBundleURL,
+                        onRevealInFinder: { model.revealAppInFinder() },
+                        onCopyPath: { model.copyAppPathToPasteboard() })
+                    ForEach(PermissionKind.allCases, id: \.self) { kind in
+                        PermissionCardView(
+                            kind: kind,
+                            status: model.permissions?.status(kind) ?? .unknown,
+                            onGrant: { Task { await model.requestPermission(kind) } },
+                            onOpenSettings: {
+                                model.openSystemSettings(PermissionCardText.settingsPane(for: kind))
+                            })
+                    }
+                    Text(OCUIStrings.onboardingPartialNote)
+                        .font(OCDesignTokens.Font.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, OCDesignTokens.Geometry.paddingXS)
+                }
+                .padding(.trailing, OCDesignTokens.Geometry.paddingXS)
+            }
+            Divider()
             HStack {
                 Button(OCUIStrings.onboardingOpenSettings, action: onOpenSettings)
                     .buttonStyle(.link)
@@ -68,7 +84,7 @@ public struct OnboardingView: View {
             }
         }
         .padding(OCDesignTokens.Geometry.paddingL)
-        .frame(minWidth: 480, minHeight: 520)
+        .frame(minWidth: 500, minHeight: 540)
         .ocToast(item: toastBinding)
         .ocErrorAlert(item: $model.presentedError) { error, recovery in
             if recovery == .openSettings {
@@ -77,6 +93,11 @@ public struct OnboardingView: View {
         }
         .task {
             await model.refreshAll()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                await model.refreshPermissions()
+            }
         }
     }
 
@@ -93,7 +114,8 @@ public struct OnboardingView: View {
     }
 }
 
-/// One permission card: title, status chip, why-copy, and the grant path.
+/// One permission card: icon, title, requirement badge, status chip,
+/// why-copy, relaunch guidance for Screen Recording, and grant path.
 /// Granted cards show no button; denied cards link to System Settings
 /// because the OS will not prompt again in-app.
 public struct PermissionCardView: View {
@@ -114,15 +136,29 @@ public struct PermissionCardView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingS) {
-            HStack {
+            HStack(spacing: OCDesignTokens.Geometry.paddingS) {
+                Image(systemName: PermissionCardText.symbol(for: kind))
+                    .foregroundStyle(OCDesignTokens.Color.accentPrimary)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
                 Text(PermissionCardText.title(for: kind))
                     .font(OCDesignTokens.Font.headline)
-                Spacer()
-                statusChip
+                Text(PermissionCardText.requirementLabel(for: kind))
+                    .font(OCDesignTokens.Font.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: OCDesignTokens.Geometry.paddingS)
+                PermissionStatusChip(status: status)
             }
             Text(PermissionCardText.why(for: kind))
                 .font(OCDesignTokens.Font.callout)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if kind == .screenRecording && status != .granted {
+                Label(OCUIStrings.relaunchNote, systemImage: "arrow.triangle.2.circlepath")
+                    .font(OCDesignTokens.Font.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             switch status {
             case .granted:
                 EmptyView()
@@ -130,35 +166,18 @@ public struct PermissionCardView: View {
                 Button(OCUIStrings.openSystemSettings, action: onOpenSettings)
                     .buttonStyle(.link)
             case .requestNeeded, .unknown:
-                HStack {
+                HStack(spacing: OCDesignTokens.Geometry.paddingS) {
                     Button(OCUIStrings.grantAccess, action: onGrant)
                         .buttonStyle(.bordered)
+                        .controlSize(.small)
                     Button(OCUIStrings.openSystemSettings, action: onOpenSettings)
                         .buttonStyle(.link)
+                        .controlSize(.small)
                 }
             }
         }
         .padding(OCDesignTokens.Geometry.paddingM)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusM))
         .accessibilityElement(children: .contain)
-    }
-
-    private var statusChip: some View {
-        Text(PermissionChipText.text(for: status))
-            .font(OCDesignTokens.Font.caption)
-            .padding(.horizontal, OCDesignTokens.Geometry.paddingS)
-            .padding(.vertical, OCDesignTokens.Geometry.paddingXS)
-            .background(chipColor.opacity(0.2), in: Capsule())
-            .foregroundStyle(chipColor)
-            .accessibilityLabel(PermissionChipText.text(for: status))
-    }
-
-    private var chipColor: Color {
-        switch status {
-        case .granted: return OCDesignTokens.Color.successGreen
-        case .denied: return OCDesignTokens.Color.errorRed
-        case .requestNeeded: return OCDesignTokens.Color.warningOrange
-        case .unknown, .unavailable: return .secondary
-        }
     }
 }

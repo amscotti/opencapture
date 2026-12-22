@@ -14,6 +14,17 @@ public enum SystemSettingsPane: Sendable, Equatable {
     case keyboardShortcuts
     case loginItems
 
+    /// Maps a permission kind to its System Settings pane.
+    public static func forPermission(_ kind: PermissionKind) -> SystemSettingsPane {
+        switch kind {
+        case .screenRecording: return .screenRecording
+        case .microphone: return .microphone
+        case .camera: return .camera
+        case .inputMonitoring: return .inputMonitoring
+        case .accessibility: return .accessibility
+        }
+    }
+
     /// Ordered deep-link attempts, most specific first.
     public var candidateURLs: [URL] {
         switch self {
@@ -27,27 +38,30 @@ public enum SystemSettingsPane: Sendable, Equatable {
                 "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
                 "x-apple.systempreferences:",
             ].compactMap(URL.init(string:))
-        default:
-            let anchors: [String]
+        case .privacyRoot:
+            return [
+                "x-apple.systempreferences:com.apple.preference.security?Privacy",
+                "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension",
+            ].compactMap(URL.init(string:))
+        case .screenRecording, .microphone, .camera, .inputMonitoring, .accessibility:
+            let anchor: String
             switch self {
-            case .screenRecording:
-                anchors = ["Privacy_ScreenCapture", "Privacy"]
-            case .microphone:
-                anchors = ["Privacy_Microphone", "Privacy"]
-            case .camera:
-                anchors = ["Privacy_Camera", "Privacy"]
-            case .inputMonitoring:
-                anchors = ["Privacy_ListenEvent", "Privacy"]
-            case .accessibility:
-                anchors = ["Privacy_Accessibility", "Privacy"]
-            case .privacyRoot:
-                anchors = ["Privacy"]
-            case .keyboardShortcuts, .loginItems:
-                anchors = []
+            case .screenRecording: anchor = "Privacy_ScreenCapture"
+            case .microphone: anchor = "Privacy_Microphone"
+            case .camera: anchor = "Privacy_Camera"
+            case .inputMonitoring: anchor = "Privacy_ListenEvent"
+            case .accessibility: anchor = "Privacy_Accessibility"
+            default: anchor = "Privacy"
             }
-            return anchors.compactMap { anchor in
-                URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")
-            }
+            // Classic `preference.security` opens the exact sub-pane reliably
+            // across macOS 14–26 (including cold launch on macOS 26.6); keep
+            // the modern extension URI behind it as a fallback.
+            return [
+                "x-apple.systempreferences:com.apple.preference.security?\(anchor)",
+                "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(anchor)",
+                "x-apple.systempreferences:com.apple.preference.security?Privacy",
+                "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension",
+            ].compactMap(URL.init(string:))
         }
     }
 }

@@ -8,7 +8,7 @@ final class OnboardingWindowController: NSWindowController {
     convenience init(model: SettingsViewModel, onOpenSettings: @escaping () -> Void) {
         let view = OnboardingView(model: model, onOpenSettings: onOpenSettings)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         window.center()

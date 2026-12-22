@@ -7,6 +7,7 @@ import OCPlatform
 import OCSettings
 import OCUISettings
 import Testing
+import UniformTypeIdentifiers
 
 private let showSettings = ActionID.showSettingsHotkey
 
@@ -203,14 +204,40 @@ private func makeModelWithStore(
     }
 
     @Test @MainActor func permissionTextResolvesEveryKind() {
+        var seenTitles = Set<String>()
+        var seenWhys = Set<String>()
         for kind in PermissionKind.allCases {
-            #expect(!PermissionCardText.title(for: kind).isEmpty)
-            #expect(!PermissionCardText.why(for: kind).isEmpty)
+            let title = PermissionCardText.title(for: kind)
+            let why = PermissionCardText.why(for: kind)
+            #expect(!title.isEmpty)
+            #expect(title != kind.rawValue)
+            #expect(!why.isEmpty)
+            #expect(!PermissionCardText.symbol(for: kind).isEmpty)
+            #expect(PermissionCardText.isRequired(for: kind) == (kind == .screenRecording))
+            #expect(PermissionCardText.settingsPane(for: kind) == SystemSettingsPane.forPermission(kind))
+            seenTitles.insert(title)
+            seenWhys.insert(why)
         }
+        #expect(seenTitles.count == PermissionKind.allCases.count)
+        #expect(seenWhys.count == PermissionKind.allCases.count)
         let statuses: [PermissionStatus] = [.granted, .denied, .requestNeeded, .unknown, .unavailable]
         for status in statuses {
             #expect(!PermissionChipText.text(for: status).isEmpty)
+            #expect(!PermissionChipText.symbol(for: status).isEmpty)
         }
+    }
+
+    @Test @MainActor func permissionDragPayloadExposesFileURL() {
+        let bundleURL = URL(fileURLWithPath: "/Applications/OpenCapture.app")
+        let provider = PermissionDragPayload.itemProvider(for: bundleURL)
+        #expect(provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
+    }
+
+    @Test @MainActor func refreshPermissionsUpdatesOnlyPermissions() async {
+        let model = await makeModel(permissions: [.screenRecording: .granted, .accessibility: .denied])
+        await model.refreshPermissions()
+        #expect(model.permissions?.status(.screenRecording) == .granted)
+        #expect(model.permissions?.status(.accessibility) == .denied)
     }
 
     @Test @MainActor func errorRecoveryRoutesToMatchingSettingsPane() {

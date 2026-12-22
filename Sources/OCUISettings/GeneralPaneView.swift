@@ -28,6 +28,7 @@ public struct GeneralPaneView: View {
                 Toggle(OCUIStrings.soundsEnabled, isOn: soundsBinding)
                     .help(OCUIStrings.soundsHelp)
             }
+            PermissionsSectionView(model: model)
             Section(OCUIStrings.dataSection) {
                 Text(OCUIStrings.dataHelp)
                     .font(OCDesignTokens.Font.caption)

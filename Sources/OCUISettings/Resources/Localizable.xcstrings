@@ -151,6 +151,26 @@
         }
       }
     },
+    "onboarding.accessibility.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accessibility"
+          }
+        }
+      }
+    },
+    "onboarding.accessibility.why": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional. Used only by automatic scrolling capture to drive scrolling. Manual scrolling works without it."
+          }
+        }
+      }
+    },
     "onboarding.camera.title": {
       "localizations": {
         "en": {
@@ -181,12 +201,62 @@
         }
       }
     },
+    "onboarding.copyPath": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Path"
+          }
+        }
+      }
+    },
+    "onboarding.drag.help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag OpenCapture into the System Settings list to add or re-authorize it, especially after updating or rebuilding."
+          }
+        }
+      }
+    },
+    "onboarding.drag.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag into System Settings"
+          }
+        }
+      }
+    },
     "onboarding.grant": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Grant Access"
+          }
+        }
+      }
+    },
+    "onboarding.inputMonitoring.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input Monitoring"
+          }
+        }
+      }
+    },
+    "onboarding.inputMonitoring.why": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional. Used only for click and keystroke overlays during recordings. Secure Input fields are never bypassed."
           }
         }
       }
@@ -231,6 +301,16 @@
         }
       }
     },
+    "onboarding.optional": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional"
+          }
+        }
+      }
+    },
     "onboarding.optionalNote": {
       "localizations": {
         "en": {
@@ -247,6 +327,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "You can continue without granting anything: file import, editing, and export always work, and capture paths ask again when you use them."
+          }
+        }
+      }
+    },
+    "onboarding.pathCopied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App path copied"
+          }
+        }
+      }
+    },
+    "onboarding.permissionsHeader": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions"
           }
         }
       }
@@ -281,6 +381,46 @@
         }
       }
     },
+    "onboarding.refresh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh Status"
+          }
+        }
+      }
+    },
+    "onboarding.relaunchNote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After granting Screen Recording, quit and reopen OpenCapture if macOS asks you to relaunch — grants only apply to newly launched processes."
+          }
+        }
+      }
+    },
+    "onboarding.required": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Required"
+          }
+        }
+      }
+    },
+    "onboarding.revealInFinder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reveal in Finder"
+          }
+        }
+      }
+    },
     "onboarding.screen.title": {
       "localizations": {
         "en": {
@@ -296,7 +436,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Needed to capture your screen. File editing and export do not need it. If macOS asks you to relaunch after granting, use the Restart action it offers."
+            "value": "Needed to capture your screen, record video, and read text on screen. File editing and export do not need it."
           }
         }
       }
@@ -1211,6 +1351,16 @@
         }
       }
     },
+    "prefs.general.permissionsSection": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions"
+          }
+        }
+      }
+    },
     "prefs.general.reveal.history": {
       "localizations": {
         "en": {
@@ -2021,6 +2171,16 @@
         }
       }
     },
+    "prefs.recording.rememberArea": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remember last recording area"
+          }
+        }
+      }
+    },
     "prefs.recording.retainSources": {
       "localizations": {
         "en": {
@@ -2029,11 +2189,6 @@
             "value": "Keep editable sources"
           }
         }
-      }
-    },
-    "prefs.recording.rememberArea": {
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Remember last recording area" } }
       }
     },
     "prefs.recording.retainSourcesHelp": {

@@ -18,8 +18,24 @@
         func setEnabled(_ enabled: Bool) throws {}
     }
 
+    private struct WorkflowPermissionSnapshotBackend: PermissionBackend {
+        func query(_ kind: PermissionKind) -> PermissionStatus {
+            switch kind {
+            case .screenRecording: return .requestNeeded
+            case .microphone: return .denied
+            case .camera: return .unavailable
+            case .inputMonitoring: return .granted
+            case .accessibility: return .requestNeeded
+            }
+        }
+
+        func request(_ kind: PermissionKind) async -> PermissionStatus {
+            query(kind)
+        }
+    }
+
     extension WorkflowSmoke {
-        static func settingsCase() async -> CaseRecord {
+        static func settingsCase(resultDir: URL) async -> CaseRecord {
             let store = SettingsStore(backend: InMemorySettingsBackend())
             let model = SettingsViewModel(
                 settings: store, permissionService: PermissionService(backend: SystemPermissionBackend()),
@@ -27,7 +43,7 @@
                     registry: CarbonHotkeyRegistry(), store: SettingsHotkeyStore(settings: store)),
                 login: WorkflowLoginBackend(), eligibleHotkeys: CommandCenter.standard().globallyEligibleActions)
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+                contentRect: NSRect(x: 0, y: 0, width: 820, height: 660),
                 styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: PreferencesRootView(model: model))
@@ -41,9 +57,68 @@
                     completed += 1
                 }
             }
+            model.requestedPane = .general
+            for (appearance, scheme, label) in [
+                (NSAppearance.Name.aqua, ColorScheme.light, "light"),
+                (.darkAqua, .dark, "dark"),
+            ] {
+                window.appearance = NSAppearance(named: appearance)
+                window.contentView = NSHostingView(
+                    rootView: PreferencesRootView(model: model).environment(\.colorScheme, scheme))
+                await settle()
+                saveViewSnapshot(
+                    window.contentView, to: resultDir.appendingPathComponent("settings-general-\(label).png"))
+            }
+            await saveOnboardingSnapshots(resultDir: resultDir)
             return CaseRecord(
                 name: "WF-04 settings-presentation", passed: completed == SettingsPane.allCases.count,
                 details: "Displayed \(completed) settings panes through native layout cycles with isolated preferences")
+        }
+
+        private static func saveOnboardingSnapshots(resultDir: URL) async {
+            let store = SettingsStore(backend: InMemorySettingsBackend())
+            let model = SettingsViewModel(
+                settings: store,
+                permissionService: PermissionService(backend: WorkflowPermissionSnapshotBackend()),
+                hotkeys: HotkeyController(
+                    registry: CarbonHotkeyRegistry(), store: SettingsHotkeyStore(settings: store)),
+                login: WorkflowLoginBackend(), eligibleHotkeys: CommandCenter.standard().globallyEligibleActions)
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 560, height: 680),
+                styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.makeKeyAndOrderFront(nil)
+            defer { window.orderOut(nil) }
+            for (appearance, scheme, label) in [
+                (NSAppearance.Name.aqua, ColorScheme.light, "light"),
+                (.darkAqua, .dark, "dark"),
+            ] {
+                window.appearance = NSAppearance(named: appearance)
+                window.contentView = NSHostingView(
+                    rootView: OnboardingView(model: model).environment(\.colorScheme, scheme))
+                await settle()
+                saveViewSnapshot(
+                    window.contentView, to: resultDir.appendingPathComponent("onboarding-\(label).png"))
+            }
+        }
+
+        private static func saveViewSnapshot(_ view: NSView?, to url: URL) {
+            guard let view, let foreground = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: foreground)
+            let size = view.bounds.size
+            let image = NSImage(size: size)
+            image.lockFocus()
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                NSColor.windowBackgroundColor.setFill()
+                NSRect(origin: .zero, size: size).fill()
+            }
+            foreground.draw(in: NSRect(origin: .zero, size: size))
+            image.unlockFocus()
+            guard let tiff = image.tiffRepresentation,
+                let bitmap = NSBitmapImageRep(data: tiff),
+                let data = bitmap.representation(using: .png, properties: [:])
+            else { return }
+            try? data.write(to: url)
         }
 
         static func pinHistoryCase(image: CGImage, display: DisplaySnapshot, resultDir: URL) async throws -> CaseRecord

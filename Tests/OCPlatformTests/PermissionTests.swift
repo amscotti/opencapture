@@ -55,12 +55,28 @@ private struct FixedBackend: PermissionBackend {
         #expect(
             SystemSettingsLinks.primaryURL(for: .keyboardShortcuts)?.absoluteString.contains("Keyboard")
                 == true)
+        // Every permission kind maps cleanly and includes both classic and
+        // modern Privacy & Security extension URLs ahead of Privacy root.
+        let expectedAnchors: [(PermissionKind, SystemSettingsPane, String)] = [
+            (.screenRecording, .screenRecording, "Privacy_ScreenCapture"),
+            (.microphone, .microphone, "Privacy_Microphone"),
+            (.camera, .camera, "Privacy_Camera"),
+            (.inputMonitoring, .inputMonitoring, "Privacy_ListenEvent"),
+            (.accessibility, .accessibility, "Privacy_Accessibility"),
+        ]
+        for (kind, pane, anchor) in expectedAnchors {
+            #expect(SystemSettingsPane.forPermission(kind) == pane)
+            let urls = pane.candidateURLs.map(\.absoluteString)
+            #expect(urls.contains("x-apple.systempreferences:com.apple.preference.security?\(anchor)"))
+            #expect(urls.contains("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(anchor)"))
+            #expect(urls.count >= 4)
+        }
         // Every pane carries at least one fallback behind its primary link.
         for pane: SystemSettingsPane in [
             .screenRecording, .microphone, .camera, .inputMonitoring, .accessibility, .privacyRoot,
             .keyboardShortcuts, .loginItems,
         ] {
-            #expect(pane.candidateURLs.count >= (pane == .privacyRoot ? 1 : 2))
+            #expect(pane.candidateURLs.count >= 2)
         }
     }
 }
