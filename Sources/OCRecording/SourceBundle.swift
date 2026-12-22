@@ -58,6 +58,7 @@ public struct SourceBundleManifest: Sendable, Equatable, Codable {
     public var screenStartOutput: Double
     public var hasCameraTrack: Bool
     public var stockCursor: Bool
+    public var cursorMode: RecordingCursorMode
     public var presenterOverlay: PresenterOverlayNote
     public var journalSpilledEvents: Int
     public var droppedVideoFrames: Int
@@ -83,6 +84,7 @@ public struct SourceBundleManifest: Sendable, Equatable, Codable {
         screenStartOutput: Double = 0,
         hasCameraTrack: Bool = false,
         stockCursor: Bool = true,
+        cursorMode: RecordingCursorMode = .show,
         presenterOverlay: PresenterOverlayNote = PresenterOverlayNote(),
         journalSpilledEvents: Int = 0,
         droppedVideoFrames: Int = 0,
@@ -107,6 +109,7 @@ public struct SourceBundleManifest: Sendable, Equatable, Codable {
         self.screenStartOutput = screenStartOutput
         self.hasCameraTrack = hasCameraTrack
         self.stockCursor = stockCursor
+        self.cursorMode = cursorMode
         self.presenterOverlay = presenterOverlay
         self.journalSpilledEvents = journalSpilledEvents
         self.droppedVideoFrames = droppedVideoFrames
@@ -137,6 +140,8 @@ public struct SourceBundleManifest: Sendable, Equatable, Codable {
             try container.decodeIfPresent(Double.self, forKey: .screenStartOutput) ?? 0
         hasCameraTrack = try container.decodeIfPresent(Bool.self, forKey: .hasCameraTrack) ?? false
         stockCursor = try container.decodeIfPresent(Bool.self, forKey: .stockCursor) ?? true
+        cursorMode =
+            try container.decodeIfPresent(RecordingCursorMode.self, forKey: .cursorMode) ?? .show
         presenterOverlay =
             try container.decodeIfPresent(PresenterOverlayNote.self, forKey: .presenterOverlay)
             ?? PresenterOverlayNote()

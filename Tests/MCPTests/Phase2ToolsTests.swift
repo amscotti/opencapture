@@ -746,6 +746,36 @@ import UniformTypeIdentifiers
                     "calloutOp": .object(["op": .string("clear")]),
                 ]))
             #expect(cleared["callouts"]?.arrayValue?.isEmpty == true)
+
+            // Verify highlight.enabled: false clears cursor highlight and mode: "hide" persists.
+            let withHighlight = try Self.decodeJSON(
+                try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "cursor": .object([
+                        "mode": .string("show"),
+                        "highlight": .object(["enabled": .bool(true), "radius": .number(20)]),
+                    ]),
+                ]))
+            #expect(withHighlight["cursor"]?.objectValue?["highlight"] != nil)
+
+            let highlightOff = try Self.decodeJSON(
+                try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "cursor": .object([
+                        "highlight": .object(["enabled": .bool(false)])
+                    ]),
+                ]))
+            #expect(highlightOff["cursor"]?.objectValue?["highlight"] == nil)
+
+            let broll = try Self.decodeJSON(
+                try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "cursor": .object(["mode": .string("hide")]),
+                ]))
+            #expect(broll["cursor"]?.objectValue?["mode"]?.stringValue == "hide")
         }
     }
 }

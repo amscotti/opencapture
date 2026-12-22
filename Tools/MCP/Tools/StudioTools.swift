@@ -629,11 +629,24 @@ private enum StudioPatchApplier {
             if case .null = rawHighlight {
                 document.cursor.highlight = nil
             } else if let h = rawHighlight.objectValue {
-                let color = try StyleJSONParser.parseRGBAColor(h["color"], defaultColor: (0.18, 0.42, 1, 1))
-                let radius = try StyleJSONParser.optionalNonNegative(h, "radius", default: 22)
-                let lineWidth = try StyleJSONParser.optionalNonNegative(h, "lineWidth", default: 3)
-                document.cursor.highlight = CursorHighlight(
-                    red: color.r, green: color.g, blue: color.b, radius: radius, lineWidth: lineWidth)
+                let wantsHighlight: Bool
+                if let enabled = h["enabled"] {
+                    guard let flag = enabled.boolValue else {
+                        throw MCPProtocolError.invalidParams("cursor.highlight.enabled must be a boolean")
+                    }
+                    wantsHighlight = flag
+                } else {
+                    wantsHighlight = true
+                }
+                if !wantsHighlight {
+                    document.cursor.highlight = nil
+                } else {
+                    let color = try StyleJSONParser.parseRGBAColor(h["color"], defaultColor: (0.18, 0.42, 1, 1))
+                    let radius = try StyleJSONParser.optionalNonNegative(h, "radius", default: 22)
+                    let lineWidth = try StyleJSONParser.optionalNonNegative(h, "lineWidth", default: 3)
+                    document.cursor.highlight = CursorHighlight(
+                        red: color.r, green: color.g, blue: color.b, radius: radius, lineWidth: lineWidth)
+                }
             } else {
                 throw MCPProtocolError.invalidParams("cursor.highlight must be an object or null")
             }

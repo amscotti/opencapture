@@ -113,6 +113,7 @@ public enum StudioStore {
         let document = StudioProjectDocument(
             source: source,
             segments: [StudioSegment(sourceStart: 0, sourceEnd: screenDuration)],
+            cursor: StudioCursorDecisions(mode: manifest.cursorMode),
             camera: manifest.hasCameraTrack ? (camera ?? CameraEditDecision()) : nil)
         return try write(document: document, packageURL: packageURL)
     }

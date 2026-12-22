@@ -258,7 +258,7 @@ extension StudioRenderGraph {
         {
             return true
         }
-        if document.cursor.mode == .show || document.cursor.highlight != nil,
+        if document.cursor.mode == .show,
             let cursor = journal.cursor(at: overlayTime), cursor.cursorVisible != false
         {
             return true
@@ -298,7 +298,7 @@ extension StudioRenderGraph {
                 return nil
             }
         }
-        guard document.cursor.mode == .show || document.cursor.highlight != nil,
+        guard document.cursor.mode == .show,
             let cursor = journal.cursor(at: overlayTime), cursor.cursorVisible != false
         else {
             return .empty

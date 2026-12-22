@@ -152,7 +152,7 @@ extension RecordingService {
             hasSystemTrack: systemFramesWritten, systemStartOutput: systemStartOutput,
             screenStartOutput: screenStartOutput,
             hasCameraTrack: cameraFramesWritten,
-            stockCursor: true, presenterOverlay: presenterOverlay,
+            stockCursor: true, cursorMode: config.cursor, presenterOverlay: presenterOverlay,
             journalSpilledEvents: journal.spilledCount,
             droppedVideoFrames: await queueDropped(videoQueue) + backpressureDropped,
             droppedAudioBuffers: await queueDropped(micQueue) + queueDropped(systemQueue)

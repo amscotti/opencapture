@@ -181,7 +181,9 @@ extension StudioRenderer {
             var overlayCG = RecordingCompositor.compositeOverlays(
                 moment: moment, cameraFrame: request.cameraImage,
                 decisions: decisions, outputSize: request.extent.size)
-            if let highlight = document.cursor.highlight, let existing = overlayCG {
+            if document.cursor.mode == .show, let highlight = document.cursor.highlight,
+                let existing = overlayCG
+            {
                 overlayCG = StudioRenderGraph.applyHighlight(
                     existing, highlight: highlight, journal: request.journal, at: request.overlayTime)
             }

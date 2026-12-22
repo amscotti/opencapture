@@ -49,7 +49,7 @@ The binary is emitted at `.build/release/opencapture-mcp`.
   - `timelineOp`: `{op: "cut", start, end}` | `{op: "split", at}` | `{op: "trim", segmentId, edge: "start"|"end", to}` | `{op: "setRate", segmentId, rate}` (`rate` finite in `0.25...8.0`; auto-remaps zoom keys) | `{op: "resetSegments"}`
   - `zoom`: `{clear: true}` | `{keys: [{time, centerX, centerY, scale, origin?}]}` | `{generateSmartZoom: {...}}`
   - `calloutOp`: `{op: "add", kind: "text"|"arrow"|"box", startTime, endTime, fadeDuration?, color?, text?, fontSize?, strokeWidth?, backgroundOpacity?, anchorX?, anchorY?, startX?, startY?, endX?, endY?, curved?, cornerRadius?}` | `{op: "update", id, ...}` | `{op: "remove", id}` | `{op: "clear"}` (normalized `[0, 1]` source-video coords, output timeline seconds)
-  - `cursor`: `{mode?: "show"|"hide", scale?, smoothing?, highlight?: null|{color?, radius?, lineWidth?}}`
+  - `cursor`: `{mode?: "show"|"hide", scale?, smoothing?, highlight?: null|{enabled?: false}|{color?, radius?, lineWidth?}}` (`mode: "hide"` produces clean cursor-free b-roll and suppresses any highlight ring; `highlight` defaults to `null` / off)
   - `clicks`: `{enabled?, style?: {color?, diameter?, filled?, animate?}}`
   - `keys`: `{visible?, shortcutsOnly?}`
   - `camera`: `{shape?: "circle"|"square"|"rectangle", rect?, mirrored?, fullscreen?, visible?}` (requires camera track)

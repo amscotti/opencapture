@@ -122,7 +122,8 @@ public enum StudioRenderGraph {
                     return nil
                 }
                 let highlighted = applyHighlight(
-                    overlaid, highlight: inputs.document.cursor.highlight,
+                    overlaid,
+                    highlight: inputs.document.cursor.mode == .show ? inputs.document.cursor.highlight : nil,
                     journal: inputs.journal, at: overlayTime)
                 return applyCallouts(highlighted, document: inputs.document, at: inputs.timelineTime)
             }
@@ -192,7 +193,9 @@ public enum StudioRenderGraph {
                     var overlayCG = RecordingCompositor.compositeOverlays(
                         moment: moment, cameraFrame: camera,
                         decisions: decisions, outputSize: extent.size)
-                    if let highlight = document.cursor.highlight, let existing = overlayCG {
+                    if document.cursor.mode == .show, let highlight = document.cursor.highlight,
+                        let existing = overlayCG
+                    {
                         overlayCG = applyHighlight(
                             existing, highlight: highlight,
                             journal: inputs.journal, at: overlayTime)
@@ -443,7 +446,9 @@ public enum StudioRenderGraph {
             return nil
         }
         let highlighted = applyHighlight(
-            overlaid, highlight: document.cursor.highlight, journal: inputs.journal, at: overlayTime)
+            overlaid,
+            highlight: document.cursor.mode == .show ? document.cursor.highlight : nil,
+            journal: inputs.journal, at: overlayTime)
         let annotated = applyCallouts(highlighted, document: document, at: timelineTime)
         return applyZoom(annotated, value: document.zoom.value(at: timelineTime))
     }
