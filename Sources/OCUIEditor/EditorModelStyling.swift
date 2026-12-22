@@ -81,6 +81,7 @@ extension EditorModel {
         case .counterStyle(let style): counterStyle = style
         case .spotlightDim(let value): spotlightDim = value.isFinite ? min(max(value, 0), 1) : spotlightDim
         case .obscureIntensity(let value): obscureIntensity = value.isFinite ? max(value, 0) : obscureIntensity
+        case .imageCornerRadius, .imageOpacity, .imageLockAspectRatio: break
         }
     }
 

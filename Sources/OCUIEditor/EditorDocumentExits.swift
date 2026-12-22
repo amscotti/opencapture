@@ -254,13 +254,15 @@ extension EditorDocumentController {
             return
         }
         for url in panel.urls {
-            guard
-                let data = try? Data(contentsOf: url),
-                let image = AnnotationRaster.image(from: data)
-            else {
-                continue
+            do {
+                let image = try GuardedImageLoader.loadImage(from: url)
+                model.dropImage(image)
+            } catch let error as OCError {
+                model.presentedError = ErrorPresentation.present(error)
+            } catch {
+                model.presentedError = ErrorPresentation.present(
+                    OCError(code: .projectCorrupt, details: ["reason": "image-decode-failed"]))
             }
-            model.dropImage(image)
         }
     }
 
@@ -272,13 +274,18 @@ extension EditorDocumentController {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .bmp]
-        guard panel.runModal() == .OK, let url = panel.urls.first,
-            let data = try? Data(contentsOf: url),
-            let image = AnnotationRaster.image(from: data)
-        else {
+        guard panel.runModal() == .OK, let url = panel.urls.first else {
             return
         }
-        model.addBackgroundCustomImage(asset: image)
+        do {
+            let image = try GuardedImageLoader.loadImage(from: url)
+            model.addBackgroundCustomImage(asset: image)
+        } catch let error as OCError {
+            model.presentedError = ErrorPresentation.present(error)
+        } catch {
+            model.presentedError = ErrorPresentation.present(
+                OCError(code: .projectCorrupt, details: ["reason": "image-decode-failed"]))
+        }
     }
 
     // MARK: - Presets and recents

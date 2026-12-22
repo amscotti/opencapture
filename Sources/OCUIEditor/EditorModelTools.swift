@@ -295,6 +295,15 @@ extension EditorModel {
     }
 
     public func addImage(assetName: String, asset: CGImage, rect: CGRect) {
+        if document.imageAssets[assetName] == nil,
+            document.imageAssets.count + 2 >= ProjectPackageLayout.maxAssetCount
+        {
+            presentedError = ErrorPresentation.present(
+                OCError(
+                    code: .projectCorrupt,
+                    details: ["reason": "too-many-assets", "limit": String(ProjectPackageLayout.maxAssetCount)]))
+            return
+        }
         let standard = rect.standardized
         guard standard.width >= 2, standard.height >= 2 else {
             return

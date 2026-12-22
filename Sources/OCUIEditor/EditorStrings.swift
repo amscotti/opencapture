@@ -50,6 +50,8 @@ public enum EditorStrings {
     public static var inspectorIntensity: String { text("editor.inspector.intensity") }
     public static var inspectorDim: String { text("editor.inspector.dim") }
     public static var inspectorCorner: String { text("editor.inspector.corner") }
+    public static var inspectorOpacity: String { text("editor.inspector.opacity") }
+    public static var inspectorLockAspectRatio: String { text("editor.inspector.lockAspectRatio") }
     public static var inspectorStyle: String { text("editor.inspector.style") }
     public static var inspectorCurve: String { text("editor.inspector.curve") }
     public static var inspectorNumber: String { text("editor.inspector.number") }
@@ -162,6 +164,9 @@ public enum EditorStrings {
     public static var backgroundShadowOpacity: String { text("editor.background.shadowOpacity") }
     public static var backgroundPresets: String { text("editor.background.presets") }
     public static var backgroundPresetSave: String { text("editor.background.presetSave") }
+    public static var backgroundPresetCustomImageDisabled: String {
+        text("editor.background.presetCustomImageDisabled")
+    }
     public static var backgroundAlignTopLeft: String { text("editor.background.align.topLeft") }
     public static var backgroundAlignTopCenter: String { text("editor.background.align.topCenter") }
     public static var backgroundAlignTopRight: String { text("editor.background.align.topRight") }
@@ -210,6 +215,7 @@ public enum EditorStrings {
             "editor.tool.eyedropper", "editor.tool.background", "editor.tool.combine",
             "editor.inspector.color", "editor.inspector.strokeWidth", "editor.inspector.fontSize",
             "editor.inspector.intensity", "editor.inspector.dim", "editor.inspector.corner",
+            "editor.inspector.opacity", "editor.inspector.lockAspectRatio",
             "editor.inspector.style", "editor.inspector.curve", "editor.inspector.number",
             "editor.inspector.arrange", "editor.inspector.bringFront", "editor.inspector.sendBack",
             "editor.inspector.forward", "editor.inspector.backward", "editor.inspector.savePreset",
@@ -263,6 +269,7 @@ public enum EditorStrings {
             "editor.background.layout", "editor.background.aspect", "editor.background.aspect.content",
             "editor.background.style", "editor.background.corner", "editor.background.shadow",
             "editor.background.shadowOpacity", "editor.background.presets", "editor.background.presetSave",
+            "editor.background.presetCustomImageDisabled",
             "editor.document.saveProject", "editor.document.exportImage",
             "editor.document.unsavedTitle", "editor.document.unsavedMessage",
             "editor.document.unsavedSave", "editor.document.unsavedDiscard", "editor.document.unsavedCancel",

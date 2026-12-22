@@ -171,10 +171,21 @@ public enum ProjectStore {
         // Every referenced image asset must exist: silent content loss
         // is worse than an explicit failure.
         for object in payload.objects {
-            if case .image(_, let image) = object, assets[image.assetName] == nil {
+            if case .image(_, let image) = object {
+                guard isSafeAssetKey(image.assetName), assets[image.assetName] != nil else {
+                    throw OCError(
+                        code: .projectCorrupt,
+                        details: ["reason": "image-asset-missing", "asset": image.assetName])
+                }
+            }
+        }
+        if case .styled(let style) = payload.background,
+            case .customImage(let assetName) = style.fill
+        {
+            guard isSafeAssetKey(assetName), assets[assetName] != nil else {
                 throw OCError(
                     code: .projectCorrupt,
-                    details: ["reason": "image-asset-missing", "asset": image.assetName])
+                    details: ["reason": "background-asset-missing", "asset": assetName])
             }
         }
         var imageAssets = assets
@@ -243,6 +254,12 @@ public enum ProjectStore {
             && !name.hasPrefix(".")
     }
 
+    private static func isSafeAssetKey(_ key: String) -> Bool {
+        let prefix = "\(ProjectPackageLayout.assetsDirectory)/"
+        guard key.hasPrefix(prefix) else { return false }
+        return isSafeAssetName(String(key.dropFirst(prefix.count)))
+    }
+
     // MARK: - Save
 
     /// Saves `project` to `url` through a staged sibling directory and
@@ -297,13 +314,31 @@ public enum ProjectStore {
         (try? AnnotationPayload.decode(from: envelope.payload))?.unknownFields ?? [:]
     }
 
+    private static func referencedAssetNames(in document: AnnotationDocument) -> Set<String> {
+        var referenced: Set<String> = []
+        for object in document.objects {
+            if case .image(_, let image) = object {
+                referenced.insert(image.assetName)
+            }
+        }
+        if case .styled(let style) = document.background,
+            case .customImage(let assetName) = style.fill
+        {
+            referenced.insert(assetName)
+        }
+        return referenced
+    }
+
     private static func writeAssets(of document: AnnotationDocument, packageURL: URL) throws {
         let assetsURL = packageURL.appendingPathComponent(ProjectPackageLayout.assetsDirectory, isDirectory: true)
         guard let baseData = AnnotationRaster.pngData(document.baseImage) else {
             throw OCError(code: .encodeFailed, details: ["asset": "base"])
         }
         try baseData.write(to: assetsURL.appendingPathComponent("base.png", isDirectory: false), options: .atomic)
-        for name in document.imageAssets.keys.sorted() {
+        let referenced = referencedAssetNames(in: document)
+        // GC unreferenced PNGs on save without dropping in-memory assets,
+        // so undo before save keeps removed images restorable.
+        for name in document.imageAssets.keys.sorted() where referenced.contains(name) {
             let filename = URL(fileURLWithPath: name).lastPathComponent
             // Derived/primary files are always written from dedicated state.
             if filename == "base.png" || filename == ProjectPackageLayout.thumbnailFilename {

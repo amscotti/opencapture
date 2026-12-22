@@ -99,14 +99,33 @@ public enum AnnotationRaster {
     }
 
     /// Decodes project asset bytes. Only still-image types the OS
-    /// reports are accepted; the store validates sizes first.
+    /// reports are accepted; dimensions are validated before decode.
     public static func image(from data: Data) -> CGImage? {
+        let maxDimension = 8_192
+        let maxPixels = 33_554_432
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard
-            let source = CGImageSourceCreateWithData(data as CFData, nil),
-            CGImageSourceGetCount(source) >= 1
+            let source = CGImageSourceCreateWithData(data as CFData, sourceOptions),
+            CGImageSourceGetCount(source) >= 1,
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         else {
             return nil
         }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        guard width > 0, height > 0, width <= maxDimension, height <= maxDimension,
+            width <= maxPixels / height
+        else {
+            return nil
+        }
+        guard
+            let image = CGImageSourceCreateImageAtIndex(
+                source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
+            image.width <= maxDimension, image.height <= maxDimension,
+            image.width <= maxPixels / max(image.height, 1)
+        else {
+            return nil
+        }
+        return image
     }
 }

@@ -125,7 +125,12 @@ public struct BackgroundPanelView: View {
                 Button(EditorStrings.backgroundPresetSave) {
                     showingPresetSheet = true
                 }
-                .disabled(model.backgroundStyle == nil)
+                .disabled(model.backgroundStyle == nil || isCustomImageBackground)
+                if isCustomImageBackground {
+                    Text(EditorStrings.backgroundPresetCustomImageDisabled)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
@@ -163,6 +168,13 @@ public struct BackgroundPanelView: View {
 extension BackgroundPanelView {
     private var effectivePresets: [BackgroundPresetRow] {
         model.backgroundPresetRows.isEmpty ? presets : model.backgroundPresetRows
+    }
+
+    private var isCustomImageBackground: Bool {
+        if case .customImage = model.backgroundStyle?.fill {
+            return true
+        }
+        return false
     }
 
     private func syncPlainColor() {

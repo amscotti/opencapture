@@ -14,6 +14,9 @@ public enum AnnotationStyleChange: Sendable {
     case counterStyle(CounterStyleID)
     case spotlightDim(Double)
     case obscureIntensity(Double)
+    case imageCornerRadius(Double)
+    case imageOpacity(Double)
+    case imageLockAspectRatio(Bool)
 
     public var fieldKey: String {
         switch self {
@@ -27,6 +30,9 @@ public enum AnnotationStyleChange: Sendable {
         case .counterStyle: "counter-style"
         case .spotlightDim: "spotlight-dim"
         case .obscureIntensity: "obscure-intensity"
+        case .imageCornerRadius: "image-corner-radius"
+        case .imageOpacity: "image-opacity"
+        case .imageLockAspectRatio: "image-lock-aspect"
         }
     }
 }
@@ -38,7 +44,7 @@ public enum AnnotationRestyling {
         case .line, .shape, .pencil: return stroke(object, change)
         case .text(let id, let payload): return .text(id: id, object: text(payload, change))
         case .counter(let id, let payload): return .counter(id: id, object: counter(payload, change))
-        case .highlighter, .spotlight, .obscure: return overlay(object, change)
+        case .highlighter, .spotlight, .obscure, .image: return overlay(object, change)
         default: return object
         }
     }
@@ -59,6 +65,18 @@ public enum AnnotationRestyling {
                 payload.fill = AnnotationColor(red: color.red, green: color.green, blue: color.blue, alpha: 1)
             }
             return .obscure(id: id, object: payload)
+        case .image(let id, var payload):
+            switch change {
+            case .imageCornerRadius(let value) where value.isFinite:
+                payload.cornerRadius = max(value, 0)
+            case .imageOpacity(let value) where value.isFinite:
+                payload.opacity = min(max(value, 0), 1)
+            case .imageLockAspectRatio(let locked):
+                payload.lockAspectRatio = locked
+            default:
+                break
+            }
+            return .image(id: id, object: payload)
         default: return object
         }
     }

@@ -2,7 +2,9 @@ import AppKit
 import CoreGraphics
 import Foundation
 import OCAnnotation
+import OCCore
 import OCDesign
+import OCExport
 import OCSettings
 import SwiftUI
 import UniformTypeIdentifiers
@@ -126,14 +128,24 @@ public struct EditorCanvasView: View {
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
                 guard
                     let data = item as? Data,
-                    let url = URL(dataRepresentation: data, relativeTo: nil),
-                    let imageData = try? Data(contentsOf: url),
-                    let image = AnnotationRaster.image(from: imageData)
+                    let url = URL(dataRepresentation: data, relativeTo: nil)
                 else {
                     return
                 }
-                Task { @MainActor in
-                    self.model.dropImage(image)
+                do {
+                    let image = try GuardedImageLoader.loadImage(from: url)
+                    Task { @MainActor in
+                        self.model.dropImage(image)
+                    }
+                } catch let error as OCError {
+                    Task { @MainActor in
+                        self.model.presentedError = ErrorPresentation.present(error)
+                    }
+                } catch {
+                    Task { @MainActor in
+                        self.model.presentedError = ErrorPresentation.present(
+                            OCError(code: .projectCorrupt, details: ["reason": "image-decode-failed"]))
+                    }
                 }
             }
             return
@@ -145,8 +157,20 @@ public struct EditorCanvasView: View {
             else {
                 return
             }
-            Task { @MainActor in
-                self.model.dropImage(image)
+            do {
+                try GuardedImageLoader.validateDimensions(width: image.width, height: image.height)
+                Task { @MainActor in
+                    self.model.dropImage(image)
+                }
+            } catch let error as OCError {
+                Task { @MainActor in
+                    self.model.presentedError = ErrorPresentation.present(error)
+                }
+            } catch {
+                Task { @MainActor in
+                    self.model.presentedError = ErrorPresentation.present(
+                        OCError(code: .projectCorrupt, details: ["reason": "image-dimensions-too-large"]))
+                }
             }
         }
     }

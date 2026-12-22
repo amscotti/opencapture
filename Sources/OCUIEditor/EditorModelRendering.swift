@@ -87,9 +87,18 @@ extension EditorModel {
         let canvasSize = CGSize(
             width: Int(layout.canvasSize.width.rounded(.up)),
             height: Int(layout.canvasSize.height.rounded(.up)))
+        let assetID: ObjectIdentifier?
+        if case .customImage(let assetName) = style.fill,
+            let asset = document.imageAssets[assetName]
+        {
+            assetID = ObjectIdentifier(asset)
+        } else {
+            assetID = nil
+        }
         let key = BackgroundRenderKey(
             canvasSize: canvasSize,
             fill: style.fill,
+            assetID: assetID,
             colorSpaceName: content.colorSpace?.name as String?,
             bitsPerComponent: content.bitsPerComponent)
         let bgLayer: CGImage?
@@ -221,6 +230,7 @@ struct ContentRenderSnapshot: Equatable {
 struct BackgroundRenderKey: Equatable {
     let canvasSize: CGSize
     let fill: BackgroundFillSpec
+    let assetID: ObjectIdentifier?
     let colorSpaceName: String?
     let bitsPerComponent: Int
 }

@@ -381,4 +381,30 @@ struct FakeBoundsProvider: TextBoundsProvider, Sendable {
         staleModel.applyDefaultBackgroundDesign()
         #expect(staleModel.backgroundStyle == nil)
     }
+
+    @MainActor @Test func customBackgroundAssetReplacementInvalidatesCacheAndSkipsPresetSave() throws {
+        let model = try EditorModelTests.model()
+        let red = try #require(SyntheticCaptureImage.solid(width: 32, height: 32, red: 1, green: 0, blue: 0))
+        let blue = try #require(SyntheticCaptureImage.solid(width: 32, height: 32, red: 0, green: 0, blue: 1))
+        model.registerAsset(name: "assets/bg.png", image: red)
+        model.updateBackgroundStyle {
+            $0.fill = .customImage(assetName: "assets/bg.png")
+            $0.padding = 20
+        }
+        let first = try #require(model.flattenedImage())
+        let firstPixel = try #require(SyntheticCaptureImage.pixel(first, pointX: 2, pointY: 2))
+        #expect(firstPixel.red > 200 && firstPixel.blue < 40)
+
+        model.registerAsset(name: "assets/bg.png", image: blue)
+        model.updateBackgroundStyle { $0.padding = 20 }
+        // Force revision bump with identical assetName; assetID must invalidate background cache.
+        model.setBackground(.styled(BackgroundStyle(fill: .customImage(assetName: "assets/bg.png"), padding: 20)))
+        let second = try #require(model.flattenedImage())
+        let secondPixel = try #require(SyntheticCaptureImage.pixel(second, pointX: 2, pointY: 2))
+        #expect(secondPixel.blue > 200 && secondPixel.red < 40)
+
+        let beforePresets = model.backgroundPresetRows.count
+        model.saveBackgroundPreset(name: "ShouldSkip")
+        #expect(model.backgroundPresetRows.count == beforePresets)
+    }
 }

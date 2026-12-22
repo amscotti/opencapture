@@ -116,6 +116,30 @@ struct EditorInspectorBindings {
             }, set: { model.applyStyleChange(.obscureIntensity($0)) })
     }
 
+    var imageCornerRadius: Binding<Double> {
+        Binding(
+            get: {
+                if case .image(_, let payload)? = object { return payload.cornerRadius }
+                return 0
+            }, set: { model.applyStyleChange(.imageCornerRadius($0)) })
+    }
+
+    var imageOpacity: Binding<Double> {
+        Binding(
+            get: {
+                if case .image(_, let payload)? = object { return payload.opacity }
+                return 1
+            }, set: { model.applyStyleChange(.imageOpacity($0)) })
+    }
+
+    var imageLockAspectRatio: Binding<Bool> {
+        Binding(
+            get: {
+                if case .image(_, let payload)? = object { return payload.lockAspectRatio }
+                return true
+            }, set: { model.applyStyleChange(.imageLockAspectRatio($0)) })
+    }
+
     var curve: Binding<Double> {
         Binding(
             get: {

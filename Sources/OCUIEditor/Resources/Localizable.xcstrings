@@ -421,6 +421,16 @@
         }
       }
     },
+    "editor.background.presetCustomImageDisabled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom image backgrounds cannot be saved as presets."
+          }
+        }
+      }
+    },
     "editor.background.presetSave": {
       "localizations": {
         "en": {
@@ -909,6 +919,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Corner radius"
+          }
+        }
+      }
+    },
+    "editor.inspector.lockAspectRatio": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock aspect ratio"
+          }
+        }
+      }
+    },
+    "editor.inspector.opacity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacity"
           }
         }
       }

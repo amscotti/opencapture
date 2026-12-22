@@ -183,7 +183,23 @@ public struct EditorInspectorView: View {
                     .foregroundStyle(.secondary)
             }
         case .select, .highlighter, .crop:
-            EmptyView()
+            if case .image = model.inspectedObject {
+                Section(EditorStrings.inspectorStyle) {
+                    inspectorSliderRow(
+                        title: EditorStrings.inspectorCorner,
+                        value: roundedBinding(styles.imageCornerRadius),
+                        range: 0...120,
+                        valueText: "\(Int(styles.imageCornerRadius.wrappedValue.rounded())) pt")
+                    inspectorSliderRow(
+                        title: EditorStrings.inspectorOpacity,
+                        value: styles.imageOpacity,
+                        range: 0.05...1,
+                        valueText: "\(Int((styles.imageOpacity.wrappedValue * 100).rounded()))%")
+                    Toggle(EditorStrings.inspectorLockAspectRatio, isOn: styles.imageLockAspectRatio)
+                }
+            } else {
+                EmptyView()
+            }
         }
     }
 

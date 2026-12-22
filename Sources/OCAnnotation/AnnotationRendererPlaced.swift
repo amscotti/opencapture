@@ -262,12 +262,21 @@ extension ObjectDrawer {
             return
         }
         let rect = mapping.rect(image.rect.cgRect)
+        let alpha = image.opacity.isFinite ? min(max(image.opacity, 0), 1) : 1
+        guard alpha > 0 else {
+            return
+        }
         context.saveGState()
-        if image.cornerRadius > 0 {
+        if alpha < 1 {
+            context.setAlpha(CGFloat(alpha))
+        }
+        let maxCorner = min(rect.width, rect.height) / 2
+        let radius = image.cornerRadius.isFinite ? min(max(CGFloat(image.cornerRadius), 0), maxCorner) : 0
+        if radius > 0 {
             let path = CGPath(
                 roundedRect: rect,
-                cornerWidth: CGFloat(image.cornerRadius),
-                cornerHeight: CGFloat(image.cornerRadius), transform: nil)
+                cornerWidth: radius,
+                cornerHeight: radius, transform: nil)
             context.addPath(path)
             context.clip()
         }

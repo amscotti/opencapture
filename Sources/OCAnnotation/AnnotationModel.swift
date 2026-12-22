@@ -252,11 +252,44 @@ public struct ImageObject: Sendable, Hashable, Equatable, Codable {
     public var assetName: String
     public var rect: CodableRect
     public var cornerRadius: Double
+    public var opacity: Double
+    public var lockAspectRatio: Bool
 
-    public init(assetName: String, rect: CodableRect, cornerRadius: Double = 0) {
+    public init(
+        assetName: String,
+        rect: CodableRect,
+        cornerRadius: Double = 0,
+        opacity: Double = 1,
+        lockAspectRatio: Bool = true
+    ) {
         self.assetName = assetName
         self.rect = rect
-        self.cornerRadius = cornerRadius
+        self.cornerRadius = cornerRadius.isFinite ? max(cornerRadius, 0) : 0
+        self.opacity = opacity.isFinite ? min(max(opacity, 0), 1) : 1
+        self.lockAspectRatio = lockAspectRatio
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case assetName
+        case rect
+        case cornerRadius
+        case opacity
+        case lockAspectRatio
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let assetName = try container.decode(String.self, forKey: .assetName)
+        let rect = try container.decode(CodableRect.self, forKey: .rect)
+        let cornerRadius = try container.decodeIfPresent(Double.self, forKey: .cornerRadius) ?? 0
+        let opacity = try container.decodeIfPresent(Double.self, forKey: .opacity) ?? 1
+        let lockAspectRatio = try container.decodeIfPresent(Bool.self, forKey: .lockAspectRatio) ?? true
+        self.init(
+            assetName: assetName,
+            rect: rect,
+            cornerRadius: cornerRadius,
+            opacity: opacity,
+            lockAspectRatio: lockAspectRatio)
     }
 }
 

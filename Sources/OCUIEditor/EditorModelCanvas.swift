@@ -75,6 +75,13 @@ extension EditorModel {
     /// background fill. The asset lives in the document so projects
     /// stay self-contained.
     public func addBackgroundCustomImage(asset: CGImage) {
+        guard document.imageAssets.count + 2 < ProjectPackageLayout.maxAssetCount else {
+            presentedError = ErrorPresentation.present(
+                OCError(
+                    code: .projectCorrupt,
+                    details: ["reason": "too-many-assets", "limit": String(ProjectPackageLayout.maxAssetCount)]))
+            return
+        }
         var counter = document.imageAssets.count + 1
         var name = "assets/background-\(counter).png"
         while document.imageAssets[name] != nil {
@@ -161,6 +168,9 @@ extension EditorModel {
 
     public func saveBackgroundPreset(name: String) {
         guard let style = document.background.style else {
+            return
+        }
+        if case .customImage = style.fill {
             return
         }
         do {

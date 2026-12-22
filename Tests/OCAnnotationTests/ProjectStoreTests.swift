@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import OCAnnotation
+import OCBackground
 import OCCore
 import TestSupport
 import Testing
@@ -318,5 +319,92 @@ private struct SplitMix64 {
         #expect(reopened.document.imageAssets["assets/base.png"] == nil)
         #expect(reopened.document.imageAssets["assets/thumbnail.png"] == nil)
         #expect(reopened.document.imageAssets["assets/sticker.png"] != nil)
+    }
+}
+
+@Suite struct ImageOverlayHygieneTests {
+    @Test func legacyImageObjectDecodesWithDefaultsAndRestylingApplies() throws {
+        let legacy = """
+            {"assetName":"assets/old.png","rect":{"x":1,"y":2,"width":10,"height":20},"cornerRadius":4}
+            """
+        let decoded = try JSONDecoder().decode(ImageObject.self, from: Data(legacy.utf8))
+        #expect(decoded.assetName == "assets/old.png")
+        #expect(decoded.cornerRadius == 4)
+        #expect(decoded.opacity == 1)
+        #expect(decoded.lockAspectRatio == true)
+
+        let id = UUID()
+        var obj: AnnotationObject = .image(id: id, object: decoded)
+        obj = AnnotationRestyling.apply(.imageCornerRadius(12), to: obj)
+        obj = AnnotationRestyling.apply(.imageOpacity(0.5), to: obj)
+        obj = AnnotationRestyling.apply(.imageLockAspectRatio(false), to: obj)
+        guard case .image(_, let updated) = obj else {
+            Issue.record("expected image object")
+            return
+        }
+        #expect(updated.cornerRadius == 12)
+        #expect(updated.opacity == 0.5)
+        #expect(updated.lockAspectRatio == false)
+    }
+
+    @Test func writeAssetsGCsOrphansAndPreservesReferencedImageAndBackground() throws {
+        let directory = try makeTemporaryTestDirectory()
+        defer { removeTemporaryTestDirectory(directory) }
+        let url = directory.appendingPathComponent("gc.ocproj", isDirectory: true)
+        let base = try #require(SyntheticCaptureImage.solid(width: 64, height: 64, red: 0.1, green: 0.1, blue: 0.1))
+        let sticker = try #require(SyntheticCaptureImage.solid(width: 12, height: 12, red: 1, green: 0, blue: 0))
+        let bg = try #require(SyntheticCaptureImage.solid(width: 32, height: 32, red: 0, green: 0, blue: 1))
+        let orphan = try #require(SyntheticCaptureImage.solid(width: 8, height: 8, red: 0, green: 1, blue: 0))
+        let document = AnnotationDocument(
+            baseImage: base,
+            objects: [
+                .image(
+                    id: UUID(),
+                    object: ImageObject(
+                        assetName: "assets/sticker.png",
+                        rect: CodableRect(CGRect(x: 4, y: 4, width: 12, height: 12))))
+            ],
+            background: .styled(BackgroundStyle(fill: .customImage(assetName: "assets/bg.png"), padding: 8)),
+            imageAssets: [
+                "assets/sticker.png": sticker,
+                "assets/bg.png": bg,
+                "assets/orphan.png": orphan,
+            ])
+        let project = LoadedProject(
+            document: document,
+            envelope: ProjectEnvelope(kind: .annotation, appVersion: "0.0-test", payload: [:]),
+            compatibility: .compatible)
+        let saved = try ProjectStore.save(project, to: url, appVersion: "0.0-test")
+        #expect(saved.document.imageAssets["assets/orphan.png"] != nil)
+        let files = Set(
+            try FileManager.default.contentsOfDirectory(
+                atPath: url.appendingPathComponent("assets", isDirectory: true).path))
+        #expect(files.contains("sticker.png"))
+        #expect(files.contains("bg.png"))
+        #expect(!files.contains("orphan.png"))
+    }
+
+    @Test func missingCustomBackgroundAssetFailsOpen() throws {
+        let directory = try makeTemporaryTestDirectory()
+        defer { removeTemporaryTestDirectory(directory) }
+        let url = directory.appendingPathComponent("missing-bg.ocproj", isDirectory: true)
+        let base = try #require(SyntheticCaptureImage.solid(width: 32, height: 32, red: 0.2, green: 0.2, blue: 0.2))
+        let bg = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 0, green: 0, blue: 1))
+        let project = LoadedProject(
+            document: AnnotationDocument(
+                baseImage: base,
+                background: .styled(BackgroundStyle(fill: .customImage(assetName: "assets/bg.png"), padding: 4)),
+                imageAssets: ["assets/bg.png": bg]),
+            envelope: ProjectEnvelope(kind: .annotation, appVersion: "0.0-test", payload: [:]),
+            compatibility: .compatible)
+        _ = try ProjectStore.save(project, to: url, appVersion: "0.0-test")
+        try FileManager.default.removeItem(at: url.appendingPathComponent("assets/bg.png"))
+        do {
+            _ = try ProjectStore.open(url: url)
+            Issue.record("expected missing background asset failure")
+        } catch let error as OCError {
+            #expect(error.code == .projectCorrupt)
+            #expect(error.details["reason"] == "background-asset-missing")
+        }
     }
 }
