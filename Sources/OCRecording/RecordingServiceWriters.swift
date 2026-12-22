@@ -44,7 +44,8 @@ extension RecordingService {
         try writer.start(
             url: staging.appendingPathComponent(SourceBundleLayout.screenTrack),
             width: size.width, height: size.height,
-            frameRate: config.frameRate, codec: config.codec)
+            frameRate: config.frameRate, codec: config.codec,
+            optimizeForNetworkUse: false)
         screenWriter = writer
     }
 
@@ -100,7 +101,8 @@ extension RecordingService {
         try writer.start(
             url: staging.appendingPathComponent(SourceBundleLayout.cameraTrack),
             width: size.width, height: size.height,
-            frameRate: config.frameRate, codec: .h264)
+            frameRate: config.frameRate, codec: .h264,
+            optimizeForNetworkUse: false)
         cameraWriter = writer
     }
 

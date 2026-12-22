@@ -170,7 +170,12 @@ extension FlattenedExporter {
                         try? FileManager.default.removeItem(at: url)
                     }
                     continuation.resume(
-                        throwing: OCError(code: .recordingFinalizeFailed, details: ["stage": "mux-export"]))
+                        throwing: OCError(
+                            code: .recordingFinalizeFailed,
+                            details: [
+                                "stage": "mux-export",
+                                "underlying": boxed.session.error?.localizedDescription ?? "none",
+                            ]))
                 case .exporting, .waiting:
                     continuation.resume(
                         throwing: OCError(code: .internalInvariant, details: ["stage": "mux-state"]))

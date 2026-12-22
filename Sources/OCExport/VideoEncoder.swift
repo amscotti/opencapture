@@ -203,11 +203,12 @@ public final class MP4FileWriter: @unchecked Sendable {
     /// creates it. Throws `recordingUnsupportedConfig` when the real
     /// writer rejects the settings.
     public func start(
-        url: URL, width: Int, height: Int, frameRate: RecordingFrameRate, codec: RecordingVideoCodec
+        url: URL, width: Int, height: Int, frameRate: RecordingFrameRate, codec: RecordingVideoCodec,
+        optimizeForNetworkUse: Bool = true
     ) throws {
         let settings = Self.videoSettings(width: width, height: height, frameRate: frameRate, codec: codec)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        writer.shouldOptimizeForNetworkUse = true
+        writer.shouldOptimizeForNetworkUse = optimizeForNetworkUse
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = true
         guard writer.canAdd(input) else {

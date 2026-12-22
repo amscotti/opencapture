@@ -36,13 +36,12 @@ public enum FlattenedExporter {
         let events = EventJournal(document: journal)
         let inputs = FlattenedInputs(
             bundleURL: bundleURL, manifest: manifest, events: events, decisions: decisions)
-        let videoTemp = bundleURL.appendingPathComponent("export-video.mp4")
-        let mixedTemp = bundleURL.appendingPathComponent("export-mixed.m4a")
-        try? FileManager.default.removeItem(at: videoTemp)
-        try? FileManager.default.removeItem(at: mixedTemp)
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("oc-export-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let videoTemp = tempDir.appendingPathComponent("export-video.mp4")
         defer {
-            try? FileManager.default.removeItem(at: videoTemp)
-            try? FileManager.default.removeItem(at: mixedTemp)
+            try? FileManager.default.removeItem(at: tempDir)
         }
         try await renderVideo(
             inputs: inputs, outputURL: videoTemp,
