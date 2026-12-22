@@ -394,8 +394,8 @@ private func testModel() -> StudioDocumentModel {
     }
 
     @Test func railSectionsCoverEveryInspector() {
-        #expect(StudioInspectorSection.allCases.count == 7)
-        #expect(Set(StudioInspectorSection.allCases.map { $0.title }).count == 7)
+        #expect(StudioInspectorSection.allCases.count == 8)
+        #expect(Set(StudioInspectorSection.allCases.map { $0.title }).count == 8)
     }
 
     @Test func trimSourceDeltaScalesBySegmentRate() {
