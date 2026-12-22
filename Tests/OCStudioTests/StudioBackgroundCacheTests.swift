@@ -19,4 +19,20 @@ import Testing
         let stillCached = try #require(cache.layer(contentWidth: 64, contentHeight: 64, style: style))
         #expect(stillCached === e1)
     }
+
+    @Test func removeAllClearsCachedEntriesAndShadowFreeBuildsDirectly() throws {
+        let cache = BackgroundLayerCache()
+        let flat = BackgroundStyle(
+            fill: .color(red: 0.1, green: 0.2, blue: 0.3, alpha: 1), padding: 16,
+            contentCornerRadius: 0, shadowRadius: 0, shadowOpacity: 0, shadowOffsetY: 0)
+        let entry = try #require(cache.layer(contentWidth: 64, contentHeight: 48, style: flat))
+        #expect(entry.canvasWidth == 96)
+        #expect(entry.canvasHeight == 80)
+        #expect(entry.cornerMaskCI == nil)
+        #expect(cache.count == 1)
+        cache.removeAll()
+        #expect(cache.count == 0)
+        let rebuilt = try #require(cache.layer(contentWidth: 64, contentHeight: 48, style: flat))
+        #expect(rebuilt !== entry)
+    }
 }

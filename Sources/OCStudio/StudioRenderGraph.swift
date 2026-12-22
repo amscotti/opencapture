@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import Foundation
 import OCBackground
 import OCCore
@@ -82,30 +83,158 @@ public enum StudioRenderGraph {
             segmentStart: StudioTimeMap.timelineTime(at: segment.sourceStart, segments: segments) ?? 0,
             frameInterval: 1 / frameRate,
             settings: inputs.document.blur)
-        let firstSampleOffsets = offsets
-        var samples: [CGImage] = []
-        for offset in firstSampleOffsets {
-            let sampleTimeline = inputs.timelineTime + offset
-            guard
-                let sampleSource = StudioTimeMap.sourceTime(at: sampleTimeline, segments: segments),
-                let composed = composeForeground(
-                    inputs: inputs, sourceTime: sampleSource, timelineTime: sampleTimeline)
-            else {
-                continue
+        let needsPostScale = postScale.map { $0 < 1 && $0 > 0 } ?? false
+        if offsets.count == 1, inputs.document.background.style == nil, !needsPostScale {
+            let zoom = inputs.document.zoom.value(at: inputs.timelineTime)
+            if zoom.scale <= 1 {
+                guard let screen = inputs.screenFrame(sourceTime) else {
+                    return nil
+                }
+                let camera = inputs.cameraFrame(sourceTime)
+                let overlayTime =
+                    sourceTime
+                    + (inputs.document.source.kind == .bundle ? inputs.document.source.screenStartOutput : 0)
+                if !hasActiveOverlays(
+                    document: inputs.document, journal: inputs.journal,
+                    cameraImage: camera, at: overlayTime)
+                {
+                    return screen
+                }
+                let moment = FrameMoment(journal: inputs.journal, time: overlayTime)
+                let decisions = FlattenedDecisions(
+                    cursor: inputs.document.cursor.mode,
+                    cursorScale: inputs.document.cursor.scale,
+                    clicks: inputs.document.clicks.enabled ? inputs.document.clicks.style : nil,
+                    keysVisible: inputs.document.keys.visible,
+                    keysShortcutsOnly: inputs.document.keys.shortcutsOnly,
+                    camera: inputs.document.camera)
+                guard
+                    let overlaid = RecordingCompositor.composite(
+                        screen: screen, moment: moment, cameraFrame: camera,
+                        decisions: decisions, outputSize: CGSize(width: screen.width, height: screen.height))
+                else {
+                    return nil
+                }
+                return applyHighlight(
+                    overlaid, highlight: inputs.document.cursor.highlight,
+                    journal: inputs.journal, at: overlayTime)
             }
-            samples.append(composed)
         }
-        guard let first = samples.first else {
-            return nil
+        return renderFullCI(inputs: inputs, segments: segments, offsets: offsets, postScale: postScale)
+    }
+
+    private static func renderFullCI(
+        inputs: StudioFrameInputs, segments: [StudioSegment], offsets: [Double], postScale: Double?
+    ) -> CGImage? {
+        let document = inputs.document
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        return autoreleasepool {
+            var sampleImages: [CIImage] = []
+            sampleImages.reserveCapacity(offsets.count)
+            var allIdentical = true
+            var contentWidth = 0
+            var contentHeight = 0
+            var lastSample:
+                (
+                    screen: CGImage, zoom: StudioZoomValue,
+                    signature: OverlaySignature, image: CIImage
+                )?
+            for offset in offsets {
+                let sampleTimeline = inputs.timelineTime + offset
+                guard
+                    let sampleSource = StudioTimeMap.sourceTime(at: sampleTimeline, segments: segments),
+                    let screen = inputs.screenFrame(sampleSource)
+                else {
+                    continue
+                }
+                if contentWidth == 0 {
+                    contentWidth = screen.width
+                    contentHeight = screen.height
+                }
+                let zoom = document.zoom.value(at: sampleTimeline)
+                let camera = inputs.cameraFrame(sampleSource)
+                let overlayTime =
+                    sampleSource + (document.source.kind == .bundle ? document.source.screenStartOutput : 0)
+                let signature = overlaySignature(
+                    document: document, journal: inputs.journal,
+                    cameraImage: camera, at: overlayTime)
+                if let last = lastSample, let signature,
+                    last.screen === screen, last.zoom == zoom, last.signature == signature
+                {
+                    sampleImages.append(last.image)
+                    continue
+                }
+                if !sampleImages.isEmpty {
+                    allIdentical = false
+                }
+                let extent = CGRect(x: 0, y: 0, width: screen.width, height: screen.height)
+                var current = CIImage(cgImage: screen)
+                if signature != .empty {
+                    let moment = FrameMoment(journal: inputs.journal, time: overlayTime)
+                    let decisions = FlattenedDecisions(
+                        cursor: document.cursor.mode,
+                        cursorScale: document.cursor.scale,
+                        clicks: document.clicks.enabled ? document.clicks.style : nil,
+                        keysVisible: document.keys.visible,
+                        keysShortcutsOnly: document.keys.shortcutsOnly,
+                        camera: document.camera)
+                    if var overlayCG = RecordingCompositor.compositeOverlays(
+                        moment: moment, cameraFrame: camera,
+                        decisions: decisions, outputSize: extent.size)
+                    {
+                        if let highlight = document.cursor.highlight {
+                            overlayCG = applyHighlight(
+                                overlayCG, highlight: highlight,
+                                journal: inputs.journal, at: overlayTime)
+                        }
+                        current = CIImage(cgImage: overlayCG).composited(over: current)
+                    }
+                }
+                let zoomed = applyZoomCI(current, value: zoom, extent: extent)
+                sampleImages.append(zoomed)
+                if let signature {
+                    lastSample = (screen: screen, zoom: zoom, signature: signature, image: zoomed)
+                } else {
+                    allIdentical = false
+                }
+            }
+            guard let firstSample = sampleImages.first else {
+                return nil
+            }
+            guard let averaged = allIdentical ? firstSample : averageCI(sampleImages) else {
+                return nil
+            }
+            let wrapped: (image: CIImage, size: (Int, Int))
+            if let style = document.background.style {
+                if let applied = applyBackgroundCI(
+                    averaged, contentWidth: contentWidth, contentHeight: contentHeight, style: style)
+                {
+                    wrapped = applied
+                } else {
+                    wrapped = (averaged, (contentWidth, contentHeight))
+                }
+            } else {
+                wrapped = (averaged, (contentWidth, contentHeight))
+            }
+            let finalImage: CIImage
+            let outputWidth: Int
+            let outputHeight: Int
+            if let scale = postScale, scale < 1, scale > 0 {
+                outputWidth = max(Int((Double(wrapped.size.0) * scale).rounded()), 1)
+                outputHeight = max(Int((Double(wrapped.size.1) * scale).rounded()), 1)
+                finalImage = wrapped.image.transformed(
+                    by: CGAffineTransform(
+                        scaleX: CGFloat(outputWidth) / CGFloat(max(wrapped.size.0, 1)),
+                        y: CGFloat(outputHeight) / CGFloat(max(wrapped.size.1, 1))))
+            } else {
+                outputWidth = wrapped.size.0
+                outputHeight = wrapped.size.1
+                finalImage = wrapped.image
+            }
+            let bounds = CGRect(x: 0, y: 0, width: outputWidth, height: outputHeight)
+            return StudioRenderer.gpuContext.createCGImage(
+                finalImage, from: bounds, format: .RGBA8, colorSpace: srgb)
         }
-        let blurred = samples.count == 1 ? first : (average(frames: samples) ?? first)
-        guard let wrapped = applyBackground(blurred, style: inputs.document.background.style) else {
-            return nil
-        }
-        guard let scale = postScale, scale < 1, scale > 0 else {
-            return wrapped
-        }
-        return downscale(wrapped, scale: scale) ?? wrapped
     }
 
     /// Proxy-first render: source frames downscale before the overlay
@@ -147,6 +276,8 @@ public enum StudioRenderGraph {
         let expectedWidth =
             document.source.width > 0
             ? max(Int((Double(document.source.width) * scale).rounded()), 1) : 0
+        let screenCache = ScaledFrameCache()
+        let cameraCache = ScaledFrameCache()
         proxy.screenFrame = { time in
             guard let frame = screenProvider(time) else { return nil }
             if expectedWidth > 0, frame.width != document.source.width,
@@ -154,13 +285,34 @@ public enum StudioRenderGraph {
             {
                 return frame
             }
-            return downscale(frame, scale: scale)
+            return screenCache.scaled(frame, scale: scale)
         }
         proxy.cameraFrame = { time in
-            cameraProvider(time).flatMap { downscale($0, scale: scale) }
+            cameraProvider(time).flatMap { cameraCache.scaled($0, scale: scale) }
         }
         proxy.proxyScale = 1
         return renderFull(proxy, postScale: nil)
+    }
+
+    private final class ScaledFrameCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last: (source: CGImage, scaled: CGImage)?
+
+        func scaled(_ frame: CGImage, scale: Double) -> CGImage? {
+            if let hit = lock.withLock({ () -> CGImage? in
+                guard let last, last.source === frame else { return nil }
+                return last.scaled
+            }) {
+                return hit
+            }
+            guard let downscaled = StudioRenderGraph.downscale(frame, scale: scale) else {
+                return nil
+            }
+            lock.withLock {
+                last = (source: frame, scaled: downscaled)
+            }
+            return downscaled
+        }
     }
 
     /// Proxy-scaled decisions: pixel-denominated values scale with the

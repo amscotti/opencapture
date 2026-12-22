@@ -67,8 +67,8 @@ extension StudioRenderGraph {
         let cropped = frame.cropped(to: cropCI)
         let scaleX = extent.width / cropCI.width
         let scaleY = extent.height / cropCI.height
-        let transform = CGAffineTransform(translationX: -cropCI.minX, y: -cropCI.minY)
-            .scaledBy(x: scaleX, y: scaleY)
+        let transform = CGAffineTransform(scaleX: scaleX, y: scaleY)
+            .translatedBy(x: -cropCI.minX, y: -cropCI.minY)
         return cropped.transformed(by: transform).cropped(to: extent)
     }
 
@@ -79,15 +79,17 @@ extension StudioRenderGraph {
         if frames.count == 1 {
             return first
         }
+        // CIColorMatrix runs on unpremultiplied channels; scaling only alpha
+        // by 1/N multiplies premultiplied RGB by 1/N for CIAdditionCompositing.
         let weight = CGFloat(1.0 / Double(frames.count))
         var accumulated: CIImage?
         for frame in frames {
             let scaled = frame.applyingFilter(
                 "CIColorMatrix",
                 parameters: [
-                    "inputRVector": CIVector(x: weight, y: 0, z: 0, w: 0),
-                    "inputGVector": CIVector(x: 0, y: weight, z: 0, w: 0),
-                    "inputBVector": CIVector(x: 0, y: 0, z: weight, w: 0),
+                    "inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+                    "inputGVector": CIVector(x: 0, y: 1, z: 0, w: 0),
+                    "inputBVector": CIVector(x: 0, y: 0, z: 1, w: 0),
                     "inputAVector": CIVector(x: 0, y: 0, z: 0, w: weight),
                 ])
             if let current = accumulated {
@@ -111,14 +113,9 @@ extension StudioRenderGraph {
         }
         let masked: CIImage
         if let mask = entry.cornerMaskCI {
-            let clearBg = CIImage.clear.cropped(
-                to: CGRect(x: 0, y: 0, width: contentWidth, height: contentHeight))
             masked = foreground.applyingFilter(
-                "CIBlendWithAlphaMask",
-                parameters: [
-                    kCIInputBackgroundImageKey: clearBg,
-                    kCIInputMaskImageKey: mask,
-                ])
+                "CISourceInCompositing",
+                parameters: [kCIInputBackgroundImageKey: mask])
         } else {
             masked = foreground
         }
@@ -213,6 +210,71 @@ extension StudioRenderGraph {
         return context.makeImage() ?? frame
     }
 
+    static func hasActiveOverlays(
+        document: StudioProjectDocument,
+        journal: EventJournal,
+        cameraImage: CGImage?,
+        at overlayTime: Double
+    ) -> Bool {
+        if let camera = document.camera, camera.visible, cameraImage != nil {
+            return true
+        }
+        if document.clicks.enabled,
+            !journal.clicks(before: overlayTime, window: RecordingCompositor.clickWindow).isEmpty
+        {
+            return true
+        }
+        if document.cursor.mode == .show || document.cursor.highlight != nil,
+            let cursor = journal.cursor(at: overlayTime), cursor.cursorVisible != false
+        {
+            return true
+        }
+        if document.keys.visible {
+            let events = journal.keyEvents(before: overlayTime, window: RecordingCompositor.keyWindow)
+            let kept = document.keys.shortcutsOnly ? events.filter { $0.keyIsShortcut == true } : events
+            if kept.contains(where: { $0.keyLabel != nil }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func overlaySignature(
+        document: StudioProjectDocument,
+        journal: EventJournal,
+        cameraImage: CGImage?,
+        at overlayTime: Double
+    ) -> OverlaySignature? {
+        if let camera = document.camera, camera.visible, cameraImage != nil {
+            return nil
+        }
+        if document.clicks.enabled,
+            !journal.clicks(before: overlayTime, window: RecordingCompositor.clickWindow).isEmpty
+        {
+            return nil
+        }
+        if document.keys.visible {
+            let events = journal.keyEvents(before: overlayTime, window: RecordingCompositor.keyWindow)
+            let kept = document.keys.shortcutsOnly ? events.filter { $0.keyIsShortcut == true } : events
+            if kept.contains(where: { $0.keyLabel != nil }) {
+                return nil
+            }
+        }
+        guard document.cursor.mode == .show || document.cursor.highlight != nil,
+            let cursor = journal.cursor(at: overlayTime), cursor.cursorVisible != false
+        else {
+            return .empty
+        }
+        return .cursorOnly(
+            x: cursor.x ?? 0, y: cursor.y ?? 0,
+            hotspotX: cursor.hotspotX ?? 0, hotspotY: cursor.hotspotY ?? 0)
+    }
+
+    enum OverlaySignature: Equatable {
+        case empty
+        case cursorOnly(x: Double, y: Double, hotspotX: Double, hotspotY: Double)
+    }
+
     /// Uniform average of composited samples (the blur blend).
     /// Additive blending at 1/N alpha is a true mean; sequential
     /// source-over would overweight the last sample.
@@ -225,22 +287,31 @@ extension StudioRenderGraph {
         }
         let width = first.width
         let height = first.height
-        let space = first.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        guard
-            let context = CGContext(
-                data: nil, width: width, height: height,
-                bitsPerComponent: max(first.bitsPerComponent, 8), bytesPerRow: 0,
-                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else {
-            return nil
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        return autoreleasepool {
+            if let averaged = averageCI(frames.map { CIImage(cgImage: $0) }),
+                let rendered = StudioRenderer.gpuContext.createCGImage(
+                    averaged, from: bounds, format: .RGBA8, colorSpace: srgb)
+            {
+                return rendered
+            }
+            let space = first.colorSpace ?? srgb
+            guard
+                let context = CGContext(
+                    data: nil, width: width, height: height,
+                    bitsPerComponent: max(first.bitsPerComponent, 8), bytesPerRow: 0,
+                    space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else {
+                return nil
+            }
+            context.setBlendMode(.plusLighter)
+            context.setAlpha(1 / CGFloat(frames.count))
+            for frame in frames {
+                context.draw(frame, in: bounds)
+            }
+            return context.makeImage()
         }
-        context.setBlendMode(.plusLighter)
-        context.setAlpha(1 / CGFloat(frames.count))
-        let rect = CGRect(x: 0, y: 0, width: width, height: height)
-        for frame in frames {
-            context.draw(frame, in: rect)
-        }
-        return context.makeImage()
     }
 
     static func downscale(_ frame: CGImage, scale: Double) -> CGImage? {

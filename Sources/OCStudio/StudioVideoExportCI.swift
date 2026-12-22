@@ -65,6 +65,12 @@ extension StudioRenderer {
             width: CVPixelBufferGetWidth(firstScreen),
             height: CVPixelBufferGetHeight(firstScreen))
         if offsets.count <= 1 {
+            let zoom = document.zoom.value(at: timeline)
+            let overlayTime =
+                sourceTime + (document.source.kind == .bundle ? document.source.screenStartOutput : 0)
+            let signature = StudioRenderGraph.overlaySignature(
+                document: document, journal: tick.revision.journal,
+                cameraImage: tick.sources.camera?.current, at: overlayTime)
             return [
                 composeForegroundCI(
                     ForegroundSampleRequest(
@@ -74,28 +80,68 @@ extension StudioRenderer {
                         journal: tick.revision.journal,
                         sourceTime: sourceTime,
                         timelineTime: timeline,
-                        extent: extent))
+                        extent: extent,
+                        zoom: zoom,
+                        overlayTime: overlayTime,
+                        signature: signature))
             ]
         }
-        return offsets.compactMap { offset in
+        let cameraImage = tick.sources.camera?.current
+        var samples: [CIImage] = []
+        samples.reserveCapacity(offsets.count)
+        var allIdentical = true
+        var lastSample:
+            (
+                buffer: CVPixelBuffer, zoom: StudioZoomValue,
+                signature: StudioRenderGraph.OverlaySignature, image: CIImage
+            )?
+        for offset in offsets {
             let sampleTimeline = timeline + offset
             guard
                 let sampleSource = StudioTimeMap.sourceTime(at: sampleTimeline, segments: tick.segments),
                 let buffer = tick.cache.nearest(atOrBefore: sampleSource)
                     ?? tick.sources.screen.currentBuffer
             else {
-                return nil
+                continue
             }
-            return composeForegroundCI(
+            let zoom = document.zoom.value(at: sampleTimeline)
+            let overlayTime =
+                sampleSource + (document.source.kind == .bundle ? document.source.screenStartOutput : 0)
+            let signature = StudioRenderGraph.overlaySignature(
+                document: document, journal: tick.revision.journal,
+                cameraImage: cameraImage, at: overlayTime)
+            if let last = lastSample, let signature,
+                last.buffer === buffer, last.zoom == zoom, last.signature == signature
+            {
+                samples.append(last.image)
+                continue
+            }
+            if !samples.isEmpty {
+                allIdentical = false
+            }
+            let composed = composeForegroundCI(
                 ForegroundSampleRequest(
                     screenBuffer: buffer,
-                    cameraImage: tick.sources.camera?.current,
+                    cameraImage: cameraImage,
                     document: document,
                     journal: tick.revision.journal,
                     sourceTime: sampleSource,
                     timelineTime: sampleTimeline,
-                    extent: extent))
+                    extent: extent,
+                    zoom: zoom,
+                    overlayTime: overlayTime,
+                    signature: signature))
+            samples.append(composed)
+            if let signature {
+                lastSample = (buffer: buffer, zoom: zoom, signature: signature, image: composed)
+            } else {
+                allIdentical = false
+            }
         }
+        if allIdentical, let first = samples.first {
+            return [first]
+        }
+        return samples
     }
 
     private struct ForegroundSampleRequest {
@@ -106,18 +152,24 @@ extension StudioRenderer {
         let sourceTime: Double
         let timelineTime: Double
         let extent: CGRect
+        let zoom: StudioZoomValue
+        let overlayTime: Double
+        let signature: StudioRenderGraph.OverlaySignature?
     }
 
     private static func composeForegroundCI(_ request: ForegroundSampleRequest) -> CIImage {
         let document = request.document
         var current = CIImage(cvPixelBuffer: request.screenBuffer)
-        let overlayTime =
-            request.sourceTime + (document.source.kind == .bundle ? document.source.screenStartOutput : 0)
-        if hasActiveOverlays(
-            document: document, journal: request.journal,
-            cameraImage: request.cameraImage, at: overlayTime)
-        {
-            let moment = FrameMoment(journal: request.journal, time: overlayTime)
+        let shouldDrawOverlays: Bool
+        if let signature = request.signature {
+            shouldDrawOverlays = signature != .empty
+        } else {
+            shouldDrawOverlays = StudioRenderGraph.hasActiveOverlays(
+                document: document, journal: request.journal,
+                cameraImage: request.cameraImage, at: request.overlayTime)
+        }
+        if shouldDrawOverlays {
+            let moment = FrameMoment(journal: request.journal, time: request.overlayTime)
             let decisions = FlattenedDecisions(
                 cursor: document.cursor.mode,
                 cursorScale: document.cursor.scale,
@@ -131,42 +183,12 @@ extension StudioRenderer {
             {
                 if let highlight = document.cursor.highlight {
                     overlayCG = StudioRenderGraph.applyHighlight(
-                        overlayCG, highlight: highlight, journal: request.journal, at: overlayTime)
+                        overlayCG, highlight: highlight, journal: request.journal, at: request.overlayTime)
                 }
                 current = CIImage(cgImage: overlayCG).composited(over: current)
             }
         }
-        let zoom = document.zoom.value(at: request.timelineTime)
-        return StudioRenderGraph.applyZoomCI(current, value: zoom, extent: request.extent)
-    }
-
-    private static func hasActiveOverlays(
-        document: StudioProjectDocument,
-        journal: EventJournal,
-        cameraImage: CGImage?,
-        at overlayTime: Double
-    ) -> Bool {
-        if let camera = document.camera, camera.visible, cameraImage != nil {
-            return true
-        }
-        if document.clicks.enabled,
-            !journal.clicks(before: overlayTime, window: RecordingCompositor.clickWindow).isEmpty
-        {
-            return true
-        }
-        if document.cursor.mode == .show || document.cursor.highlight != nil,
-            let cursor = journal.cursor(at: overlayTime), cursor.cursorVisible != false
-        {
-            return true
-        }
-        if document.keys.visible {
-            let events = journal.keyEvents(before: overlayTime, window: RecordingCompositor.keyWindow)
-            let kept = document.keys.shortcutsOnly ? events.filter { $0.keyIsShortcut == true } : events
-            if kept.contains(where: { $0.keyLabel != nil }) {
-                return true
-            }
-        }
-        return false
+        return StudioRenderGraph.applyZoomCI(current, value: request.zoom, extent: request.extent)
     }
 
     /// Renders one export tick through the graph, serving blur

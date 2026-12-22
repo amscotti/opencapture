@@ -70,7 +70,8 @@ import Testing
                     width: 64, height: 64, red: red ? 1 : 0, green: 0, blue: red ? 0 : 1)
             })
         let rendered = try #require(StudioRenderGraph.render(inputs))
-        try Self.check(rendered, reference: "studio-graph-blur")
+        // Allow 1/255 rounding delta between Metal float addition and CPU uint8 .plusLighter.
+        try Self.check(rendered, reference: "studio-graph-blur", tolerance: 1)
     }
 
     @Test func zoomCropMatchesReference() throws {
@@ -108,7 +109,9 @@ import Testing
 
     // MARK: - Harness
 
-    private static func check(_ rendered: CGImage, reference name: String) throws {
+    private static func check(
+        _ rendered: CGImage, reference name: String, tolerance: UInt8 = Self.tolerance
+    ) throws {
         if ProcessInfo.processInfo.environment["OC_RECORD_GOLDENS"] == "1" {
             try record(rendered, reference: name)
             return

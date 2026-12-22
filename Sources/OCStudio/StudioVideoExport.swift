@@ -10,10 +10,9 @@ import OCRecording
 
 extension StudioRenderer {
     static let gpuContext: CIContext = {
-        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        return CIContext(options: [
+        CIContext(options: [
             .cacheIntermediates: false,
-            .workingColorSpace: srgb,
+            .workingColorSpace: NSNull(),
         ])
     }()
 

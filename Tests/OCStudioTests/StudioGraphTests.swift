@@ -2,9 +2,10 @@ import CoreGraphics
 import Foundation
 import OCBackground
 import OCRecording
-import OCStudio
 import TestSupport
 import Testing
+
+@testable import OCStudio
 
 // MARK: - Render graph (synthetic frames)
 
@@ -134,5 +135,83 @@ import Testing
         #expect(plan.pageCount == 6)
         #expect(plan.times.count == StudioThumbnailPlan.pageSize)
         #expect(StudioThumbnailPlan(timelineDuration: 0).times.isEmpty)
+    }
+
+    @Test func identityWithNoOverlaysReusesSourceFrameDirectly() throws {
+        let frame = try solidFrame()
+        var doc = document()
+        doc.cursor.mode = .hide
+        doc.clicks.enabled = false
+        doc.keys.visible = false
+        doc.blur = MotionBlurSettings(intensity: 0, maxSamples: 1)
+        let inputs = StudioFrameInputs(
+            document: doc, timelineTime: 1,
+            journal: EventJournal(document: EventJournalDocument(events: [])),
+            screenFrame: { _ in frame })
+        let rendered = try #require(StudioRenderGraph.render(inputs))
+        #expect(rendered === frame)
+    }
+
+    @Test func zoomedBlurredBackgroundRendersExpectedSizeAndColors() throws {
+        let frame = try #require(
+            SyntheticCaptureImage.solid(width: 128, height: 96, red: 0.9, green: 0.1, blue: 0.1))
+        var doc = document()
+        doc.source.width = 128
+        doc.source.height = 96
+        doc.cursor.mode = .hide
+        doc.clicks.enabled = false
+        doc.zoom = StudioZoomTrack(keys: [
+            StudioZoomKey(time: 0, centerX: 0.5, centerY: 0.5, scale: 1, origin: .manual),
+            StudioZoomKey(time: 2, centerX: 0.5, centerY: 0.5, scale: 2, origin: .manual),
+        ])
+        doc.blur = MotionBlurSettings(intensity: 0.8, maxSamples: 4)
+        doc.background = StudioBackgroundDecisions(
+            style: BackgroundStyle(
+                fill: .color(red: 0, green: 0, blue: 1, alpha: 1), padding: 16,
+                alignment: .center, aspect: .content,
+                contentCornerRadius: 8, shadowRadius: 6, shadowOpacity: 0.3, shadowOffsetY: 2))
+        let inputs = StudioFrameInputs(
+            document: doc, timelineTime: 1,
+            journal: EventJournal(document: EventJournalDocument(events: [])),
+            screenFrame: { _ in frame })
+        let rendered = try #require(StudioRenderGraph.render(inputs))
+        #expect(rendered.width == 160)
+        #expect(rendered.height == 128)
+        let center = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 80, pointY: 64))
+        let border = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 2, pointY: 2))
+        #expect(center.red > 200 && center.blue < 40)
+        #expect(border.blue > 200 && border.red < 40)
+    }
+
+    @Test func overlaySignatureSkipsEmptyAndTracksCursor() {
+        var doc = document()
+        doc.clicks.enabled = false
+        doc.keys.visible = false
+        var journal = EventJournal()
+        let empty = StudioRenderGraph.overlaySignature(
+            document: doc, journal: journal, cameraImage: nil, at: 1)
+        #expect(empty == .empty)
+        _ = journal.append(JournalEvent(kind: .cursor, outputTime: 0.5, x: 10, y: 20))
+        let first = StudioRenderGraph.overlaySignature(
+            document: doc, journal: journal, cameraImage: nil, at: 1)
+        let same = StudioRenderGraph.overlaySignature(
+            document: doc, journal: journal, cameraImage: nil, at: 1.01)
+        #expect(first == .cursorOnly(x: 10, y: 20, hotspotX: 0, hotspotY: 0))
+        #expect(first == same)
+        _ = journal.append(JournalEvent(kind: .cursor, outputTime: 1.5, x: 30, y: 40))
+        let moved = StudioRenderGraph.overlaySignature(
+            document: doc, journal: journal, cameraImage: nil, at: 2)
+        #expect(moved != first)
+    }
+
+    @Test func averageCIPreservesFullBrightnessForFourIdenticalFrames() throws {
+        let red = try #require(
+            SyntheticCaptureImage.solid(width: 32, height: 32, red: 1, green: 0, blue: 0))
+        let averaged = try #require(StudioRenderGraph.average(frames: [red, red, red, red]))
+        let pixel = try #require(SyntheticCaptureImage.pixel(averaged, pointX: 16, pointY: 16))
+        #expect(pixel.red >= 254)
+        #expect(pixel.green <= 1)
+        #expect(pixel.blue <= 1)
+        #expect(pixel.alpha >= 254)
     }
 }

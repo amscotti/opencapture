@@ -160,7 +160,7 @@ public enum StudioRenderer {
                 progress: { value in pass.progress?(0.9 + value * 0.1) },
                 isCancelled: pass.isCancelled)
         } else {
-            try FileManager.default.copyItem(at: videoURL, to: finalURL)
+            try FileManager.default.moveItem(at: videoURL, to: finalURL)
         }
         return finalURL
     }

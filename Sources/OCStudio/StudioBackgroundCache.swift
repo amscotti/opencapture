@@ -7,7 +7,7 @@ import OCBackground
 /// optional rounded-corner alpha mask, keyed by `(contentSize, style)`
 /// so gradients, waves, and Gaussian blurs render once per session.
 final class BackgroundLayerCache: @unchecked Sendable {
-    static let shared = BackgroundLayerCache()
+    static let shared = BackgroundLayerCache(observeMemoryPressure: true)
 
     struct Key: Hashable {
         let width: Int
@@ -41,6 +41,30 @@ final class BackgroundLayerCache: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [Entry] = []
     private let capacity = 4
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
+
+    init(observeMemoryPressure: Bool = false) {
+        guard observeMemoryPressure else { return }
+        let source = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.warning, .critical], queue: .global(qos: .utility))
+        source.setEventHandler { [weak self] in
+            self?.removeAll()
+        }
+        source.resume()
+        self.memoryPressureSource = source
+    }
+
+    deinit {
+        memoryPressureSource?.cancel()
+    }
+
+    var count: Int {
+        lock.withLock { entries.count }
+    }
+
+    func removeAll() {
+        lock.withLock { entries.removeAll() }
+    }
 
     func layer(contentWidth: Int, contentHeight: Int, style: BackgroundStyle) -> Entry? {
         let key = Key(width: contentWidth, height: contentHeight, style: style)
@@ -76,45 +100,39 @@ final class BackgroundLayerCache: @unchecked Sendable {
         guard
             canvasW > 0, canvasH > 0,
             let space = CGColorSpace(name: CGColorSpace.sRGB),
-            let fillOnly = renderFillOnly(contentSize: contentSize, style: style, space: space),
-            let context = CGContext(
-                data: nil, width: canvasW, height: canvasH,
-                bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            let fillOnly = BackgroundRenderer.renderBackgroundLayer(
+                canvasSize: layout.canvasSize, style: style, colorSpace: space)
         else {
             return nil
         }
-        context.draw(fillOnly, in: CGRect(x: 0, y: 0, width: canvasW, height: canvasH))
-        let contentRect = CGRect(origin: layout.contentOrigin, size: contentSize)
-        let flipped = CGRect(
-            x: contentRect.minX, y: layout.canvasSize.height - contentRect.maxY,
-            width: contentRect.width, height: contentRect.height)
-        drawOffscreenShadow(style: style, flipped: flipped, in: context)
-        guard let staticCG = context.makeImage() else {
-            return nil
+        let staticCG: CGImage
+        if style.shadowOpacity > 0, style.shadowRadius > 0 {
+            guard
+                let context = CGContext(
+                    data: nil, width: canvasW, height: canvasH,
+                    bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else {
+                return nil
+            }
+            context.draw(fillOnly, in: CGRect(x: 0, y: 0, width: canvasW, height: canvasH))
+            let contentRect = CGRect(origin: layout.contentOrigin, size: contentSize)
+            let flipped = CGRect(
+                x: contentRect.minX, y: layout.canvasSize.height - contentRect.maxY,
+                width: contentRect.width, height: contentRect.height)
+            drawOffscreenShadow(style: style, flipped: flipped, in: context)
+            guard let rendered = context.makeImage() else {
+                return nil
+            }
+            staticCG = rendered
+        } else {
+            staticCG = fillOnly
         }
         let maskCI = buildCornerMask(
             width: key.width, height: key.height, cornerRadius: style.contentCornerRadius, space: space)
         return Entry(
             key: key, layout: layout, canvasWidth: canvasW, canvasHeight: canvasH,
             staticCG: staticCG, cornerMaskCI: maskCI)
-    }
-
-    private static func renderFillOnly(
-        contentSize: CGSize, style: BackgroundStyle, space: CGColorSpace
-    ) -> CGImage? {
-        guard
-            let emptyContent = transparentImage(
-                width: Int(contentSize.width), height: Int(contentSize.height), space: space)
-        else {
-            return nil
-        }
-        var fillStyle = style
-        fillStyle.shadowRadius = 0
-        fillStyle.shadowOpacity = 0
-        fillStyle.shadowOffsetY = 0
-        fillStyle.contentCornerRadius = 0
-        return BackgroundRenderer.compose(content: emptyContent, style: fillStyle)
     }
 
     private static func drawOffscreenShadow(style: BackgroundStyle, flipped: CGRect, in context: CGContext) {
@@ -141,19 +159,6 @@ final class BackgroundLayerCache: @unchecked Sendable {
             context.fill(sourceRect)
         }
         context.restoreGState()
-    }
-
-    private static func transparentImage(width: Int, height: Int, space: CGColorSpace) -> CGImage? {
-        guard
-            let context = CGContext(
-                data: nil, width: width, height: height,
-                bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else {
-            return nil
-        }
-        context.clear(CGRect(x: 0, y: 0, width: width, height: height))
-        return context.makeImage()
     }
 
     private static func buildCornerMask(
