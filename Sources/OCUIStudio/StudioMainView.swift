@@ -23,9 +23,11 @@ public struct StudioMainView: View {
             HSplitView {
                 rail
                     .frame(minWidth: 56, idealWidth: 64, maxWidth: 72)
-                StudioPreviewView(image: model.previewImage, isStale: model.previewIsStale)
-                    .frame(minWidth: 320, minHeight: 240)
-                    .padding(OCDesignTokens.Geometry.paddingM)
+                StudioPreviewView(
+                    image: model.previewImage, isStale: model.previewIsStale, showGuides: model.showGuides
+                )
+                .frame(minWidth: 320, minHeight: 240)
+                .padding(OCDesignTokens.Geometry.paddingM)
                 StudioInspectorView(model: model)
                     .frame(minWidth: 220, idealWidth: 260, maxWidth: 320)
             }
@@ -72,6 +74,16 @@ public struct StudioMainView: View {
                 }
             }
             Spacer()
+            Button {
+                model.showGuides.toggle()
+            } label: {
+                Image(systemName: "grid")
+            }
+            .buttonStyle(.bordered)
+            .tint(model.showGuides ? OCDesignTokens.Color.accentPrimary : nil)
+            .accessibilityLabel(StudioStrings.guides)
+            .accessibilityAddTraits(model.showGuides ? .isSelected : [])
+            .help(StudioStrings.guides)
             Button(StudioStrings.export) {
                 model.requestExport()
             }

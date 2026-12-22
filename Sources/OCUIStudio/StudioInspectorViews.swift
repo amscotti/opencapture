@@ -113,19 +113,28 @@ struct CursorInspector: View {
     }
 
     private var cursorControls: some View {
-        VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingM) {
+        let cursorEnabled = model.document.cursor.mode == .show
+        return VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingM) {
             StudioToggleRow(title: StudioStrings.cursorShow, isOn: cursorShown)
             StudioSliderRow(
                 title: StudioStrings.cursorSize,
                 value: model.decisionBinding(
                     \.cursor.scale, label: StudioStrings.cursorSize, coalesceKey: "cursor-scale"),
-                range: 0.5...4)
+                range: 0.5...4
+            )
+            .disabled(!cursorEnabled)
+            .opacity(cursorEnabled ? 1 : 0.5)
             StudioSliderRow(
                 title: StudioStrings.cursorSmooth,
                 value: model.decisionBinding(
                     \.cursor.smoothing, label: StudioStrings.cursorSmooth, coalesceKey: "cursor-smoothing"),
-                range: 0...1)
+                range: 0...1
+            )
+            .disabled(!cursorEnabled)
+            .opacity(cursorEnabled ? 1 : 0.5)
             StudioToggleRow(title: StudioStrings.cursorHighlight, isOn: highlightShown)
+                .disabled(!cursorEnabled)
+                .opacity(cursorEnabled ? 1 : 0.5)
         }
     }
 

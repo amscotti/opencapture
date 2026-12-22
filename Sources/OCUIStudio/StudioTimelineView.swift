@@ -194,7 +194,7 @@ public struct StudioTimelineView: View {
                 }
             }
         }
-        .frame(height: model.document.callouts.isEmpty ? 96 : 114)
+        .frame(height: timelineHeight)
     }
 
     /// Option-drag on the timeline selects a cut range; a plain drag
@@ -248,20 +248,54 @@ public struct StudioTimelineView: View {
         .padding(.top, 20)
     }
 
+    private var timelineHeight: Double {
+        let rows = Self.packCalloutLanes(model.document.callouts).rowCount
+        return rows == 0 ? 96 : 96 + Double(rows) * 18
+    }
+
+    /// Greedy interval packer that assigns overlapping callouts to distinct
+    /// horizontal timeline rows so bars and labels never collide.
+    nonisolated public static func packCalloutLanes(
+        _ callouts: [StudioCallout],
+        gap: Double = 0.05
+    ) -> (lanes: [UUID: Int], rowCount: Int) {
+        let sorted = callouts.sorted { lhs, rhs in
+            if lhs.startTime != rhs.startTime { return lhs.startTime < rhs.startTime }
+            if lhs.endTime != rhs.endTime { return lhs.endTime < rhs.endTime }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+        var rowEnds: [Double] = []
+        var lanes: [UUID: Int] = [:]
+        for callout in sorted {
+            let start = max(callout.startTime, 0)
+            let end = max(callout.endTime, start)
+            if let existingRow = rowEnds.firstIndex(where: { start >= $0 + gap }) {
+                lanes[callout.id] = existingRow
+                rowEnds[existingRow] = end
+            } else {
+                lanes[callout.id] = rowEnds.count
+                rowEnds.append(end)
+            }
+        }
+        return (lanes, rowEnds.count)
+    }
+
     private var calloutsLayer: some View {
-        ZStack(alignment: .topLeading) {
+        let packed = Self.packCalloutLanes(model.document.callouts)
+        return ZStack(alignment: .topLeading) {
             ForEach(model.document.callouts) { callout in
                 let startX = max(callout.startTime, 0) * model.pointsPerSecond
                 let barWidth = max(callout.duration * model.pointsPerSecond, 8)
+                let lane = packed.lanes[callout.id] ?? 0
                 let isSelected = model.selectedCalloutID == callout.id
                 let barColor = Color(
                     red: callout.color.red, green: callout.color.green, blue: callout.color.blue)
                 RoundedRectangle(cornerRadius: 3)
-                    .fill(barColor.opacity(isSelected ? 0.85 : 0.55))
+                    .fill(barColor.opacity(isSelected ? 0.85 : 0.62))
                     .overlay(
                         RoundedRectangle(cornerRadius: 3)
                             .strokeBorder(
-                                isSelected ? Color.primary : barColor.opacity(0.9),
+                                isSelected ? Color.primary : barColor.opacity(0.95),
                                 lineWidth: isSelected ? 1.5 : 0.75)
                     )
                     .overlay(alignment: .leading) {
@@ -274,7 +308,7 @@ public struct StudioTimelineView: View {
                         }
                     }
                     .frame(width: barWidth, height: 14)
-                    .offset(x: startX)
+                    .offset(x: startX, y: CGFloat(lane) * 18)
                     .onTapGesture {
                         model.selectedCalloutID = callout.id
                         model.section = .callouts

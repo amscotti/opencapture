@@ -20,6 +20,7 @@ public enum StudioStrings {
     public static var save: String { text("studio.window.save") }
     public static var closeWithoutSaving: String { text("studio.window.closeWithoutSaving") }
     public static var cancel: String { text("studio.window.cancel") }
+    public static var guides: String { text("studio.window.guides") }
     public static var unsavedTitle: String { text("studio.window.unsavedTitle") }
     public static var unsavedMessage: String { text("studio.window.unsavedMessage") }
 
@@ -170,7 +171,8 @@ public enum StudioStrings {
     public static let allKeys: [String] = [
         "studio.clicks.filled", "studio.clicks.color",
         "studio.window.title", "studio.window.export", "studio.window.save",
-        "studio.window.closeWithoutSaving", "studio.window.cancel", "studio.window.unsavedTitle",
+        "studio.window.closeWithoutSaving", "studio.window.cancel", "studio.window.guides",
+        "studio.window.unsavedTitle",
         "studio.window.unsavedMessage",
         "studio.section.cursor", "studio.section.clicks", "studio.section.keys", "studio.section.camera",
         "studio.section.background", "studio.section.zoom", "studio.section.callouts", "studio.section.audio",

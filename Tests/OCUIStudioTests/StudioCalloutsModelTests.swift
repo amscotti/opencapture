@@ -76,4 +76,24 @@ import Testing
             #expect(!value.isEmpty, "Empty English value for \(key)")
         }
     }
+
+    @Test func calloutLanePackerSeparatesOverlapsAndReusesRows() {
+        #expect(StudioTimelineView.packCalloutLanes([]).rowCount == 0)
+
+        let a = StudioCallout(kind: .box, startTime: 0.9, endTime: 4.0)
+        let b = StudioCallout(kind: .arrow, startTime: 0.9, endTime: 4.0)
+        let c = StudioCallout(kind: .text, startTime: 0.9, endTime: 4.0, text: "Top story")
+        let d = StudioCallout(kind: .text, startTime: 4.8, endTime: 7.8, text: "2x")
+        let e = StudioCallout(kind: .arrow, startTime: 9.8, endTime: 13.6)
+        let f = StudioCallout(kind: .text, startTime: 9.8, endTime: 13.6, text: "Show HN")
+
+        let packed = StudioTimelineView.packCalloutLanes([a, b, c, d, e, f])
+        #expect(packed.rowCount == 3)
+        // The three concurrent callouts at 0.9–4.0 occupy three distinct rows.
+        #expect(Set([packed.lanes[a.id], packed.lanes[b.id], packed.lanes[c.id]]).count == 3)
+        // Non-overlapping callout reuses row 0.
+        #expect(packed.lanes[d.id] == 0)
+        // Two concurrent Show HN callouts occupy rows 0 and 1.
+        #expect(Set([packed.lanes[e.id], packed.lanes[f.id]]).count == 2)
+    }
 }

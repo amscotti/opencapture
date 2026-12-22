@@ -72,6 +72,7 @@ public final class StudioDocumentModel {
     /// Selected timeline range for cut (nil = no selection).
     public var selection: Range<Double>?
     public var selectedCalloutID: UUID?
+    public var showGuides = false
     public var presentedError: PresentedError?
     public var exportModel: StudioExportModel?
     /// True while the export sheet shows (model-owned so menu

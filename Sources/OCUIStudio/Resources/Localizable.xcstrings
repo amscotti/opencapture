@@ -708,7 +708,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Highlight"
+            "value": "Highlight ring"
           }
         }
       }
@@ -1099,6 +1099,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Export"
+          }
+        }
+      }
+    },
+    "studio.window.guides": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guides"
           }
         }
       }

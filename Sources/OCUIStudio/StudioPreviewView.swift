@@ -9,11 +9,13 @@ import SwiftUI
 public struct StudioPreviewView: View {
     var image: CGImage?
     var isStale: Bool
+    var showGuides: Bool
     @Environment(\.colorScheme) private var colorScheme
 
-    public init(image: CGImage?, isStale: Bool) {
+    public init(image: CGImage?, isStale: Bool, showGuides: Bool = false) {
         self.image = image
         self.isStale = isStale
+        self.showGuides = showGuides
     }
 
     public var body: some View {
@@ -26,8 +28,10 @@ public struct StudioPreviewView: View {
                     .opacity(isStale ? 0.6 : 1)
                     .accessibilityLabel(accessibilityPreviewLabel)
                     .overlay {
-                        GeometryReader { proxy in
-                            SafeAreaGuides(size: proxy.size)
+                        if showGuides {
+                            GeometryReader { proxy in
+                                SafeAreaGuides(size: proxy.size)
+                            }
                         }
                     }
             } else {
