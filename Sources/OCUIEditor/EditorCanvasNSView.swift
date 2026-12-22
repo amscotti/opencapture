@@ -147,6 +147,10 @@ final class EditorCanvasNSView: NSView, NSUserInterfaceValidations {
         self.onRelease = onRelease
         self.cursorProvider = cursorProvider
         super.init(frame: .zero)
+        // macOS 14+ leaves clipsToBounds off by default; keep the
+        // checkerboard inside the canvas bounds when AppKit widens
+        // dirtyRect to an enclosing container.
+        clipsToBounds = true
         // Scrolling moves this view inside the clip view; frame-change
         // posts keep the cached accessibility frames honest.
         postsFrameChangedNotifications = true
@@ -215,7 +219,11 @@ final class EditorCanvasNSView: NSView, NSUserInterfaceValidations {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        drawChecker(in: dirtyRect)
+        let clipped = dirtyRect.intersection(bounds)
+        guard !clipped.isNull, !clipped.isEmpty else {
+            return
+        }
+        drawChecker(in: clipped)
         if let cachedNSImage {
             NSGraphicsContext.current?.imageInterpolation = .high
             let rect = CGRect(origin: .zero, size: bounds.size)

@@ -230,6 +230,32 @@ struct EditorRegressionTests {
         #expect(!FileManager.default.fileExists(atPath: stagingDir.path))
     }
 
+    @Test func canvasClipsCheckerboardInsideBoundsWhenDirtyRectOverflows() throws {
+        let canvas = EditorCanvasNSView(
+            geometryProvider: { nil },
+            onPress: { _ in },
+            onDrag: { _ in },
+            onRelease: { _ in },
+            cursorProvider: { .arrow })
+        canvas.frame = NSRect(x: 0, y: 0, width: 40, height: 60)
+        #expect(canvas.clipsToBounds)
+        let rep = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 120, pixelsHigh: 60, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let ctx = try #require(NSGraphicsContext(bitmapImageRep: rep))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        NSColor.clear.setFill()
+        NSRect(x: 0, y: 0, width: 120, height: 60).fill()
+        // Simulate AppKit handing draw(_:) a dirtyRect wider than canvas.bounds.
+        canvas.draw(NSRect(x: -40, y: 0, width: 120, height: 60))
+        NSGraphicsContext.restoreGraphicsState()
+        #expect((rep.colorAt(x: 10, y: 10)?.alphaComponent ?? 0) > 0.9)
+        #expect((rep.colorAt(x: 60, y: 10)?.alphaComponent ?? 1) == 0)
+    }
+
     private func wait(until predicate: () -> Bool) async throws {
         for _ in 0..<100 {
             if predicate() {
