@@ -21,7 +21,7 @@ The binary is emitted at `.build/release/opencapture-mcp`.
 ## Tools
 
 ### Annotation & Images (default)
-- `ocr_image` — Apple Vision OCR (`inputPath`, `level?`, `languages?`, `minimumConfidence?`).
+- `ocr_image` — Apple Vision OCR (`inputPath`, `level?`, `languages?`, `minimumConfidence?`). Returns `text`, `coordinateSpace` (`"normalizedTopLeft"`), `pixelWidth`, `pixelHeight`, and `blocks[]` with both normalized `boundingBox` (`0...1`) and top-left `pixelBox` (`x`, `y`, `width`, `height`) ready for `annotate_image`.
 - `project_inspect` — Read-only `.ocproj` inspection (`projectPath`): metadata, `canvas`/`crop`, `background`, `nextCounterNumber`, and `objects` summaries.
 - `annotate_image` — Opens an image or `.ocproj`, applies validated `operations[]`, and writes `outputImagePath` and/or `outputProjectPath` (`format`: `png|jpeg|heic`, refuses `webp` with `OC-EXP-002`). Returns `createdObjectIds` and `objectCount`.
   - Supported `operations[].type`:
@@ -55,7 +55,7 @@ The binary is emitted at `.build/release/opencapture-mcp`.
   - `blur`: `{intensity?, shutterAngle?, maxSamples?}`
   - `audio`: `{micMuted?, micGain?, systemMuted?, systemGain?, mixedMuted?, mixedGain?, mono?}`
 - `studio_render_frame` — Renders one timeline frame through `StudioRenderGraph` to a local image file.
-- `studio_export_video` — Exports a Studio `.ocproj` to MP4 via `StudioRenderer`.
+- `studio_export_video` — Exports a Studio `.ocproj` to MP4 via `StudioRenderer` and returns probed `width`, `height`, `durationSeconds`, and `byteCount` (matching the actual written MP4, including background padding/aspect for `source-size`).
 
 ### Opt-in Tools
 - `history_list`, `history_report` (`--allow-history`)
@@ -83,6 +83,11 @@ The binary is emitted at `.build/release/opencapture-mcp`.
 ```
 
 Add `--allow-history`, `--allow-capture`, or `--allow-open-app` only when needed.
+
+## Error Handling
+
+- Protocol/validation errors return JSON-RPC errors (`-32700` parse, `-32601` unknown method/tool, `-32602` invalid params, path policy, or overwrite refusal).
+- Engine `OCError` failures return `isError: true` with `{code, message, details}` including actionable messages for `OC-FILE-003`, `OC-CAP-002`, `OC-EXP-002` (WebP unavailable — use `png`, `jpeg`, or `heic`), `OC-ANN-001`, `OC-HIST-003`, `OC-STU-001`, `OC-STU-002`, and `OC-STU-005`.
 
 ## Security & Privacy Boundaries
 
