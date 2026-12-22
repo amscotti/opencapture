@@ -37,30 +37,29 @@ public enum FlattenedExporter {
         let inputs = FlattenedInputs(
             bundleURL: bundleURL, manifest: manifest, events: events, decisions: decisions)
         let videoTemp = bundleURL.appendingPathComponent("export-video.mp4")
+        let mixedTemp = bundleURL.appendingPathComponent("export-mixed.m4a")
         try? FileManager.default.removeItem(at: videoTemp)
-        do {
-            try await renderVideo(
-                inputs: inputs, outputURL: videoTemp,
-                progress: { value in progress?(value * 0.8) }, isCancelled: isCancelled)
-            // The screen track's absolute output start is the export
-            // origin: the mix timeline begins there so audio lands at
-            // its true offset from the first video frame instead of
-            // drifting late by the capture-start latency.
-            let mixed = try await mixAudio(
-                inputs: inputs, origin: inputs.manifest.screenStartOutput,
-                progress: { value in progress?(0.8 + value * 0.1) }, isCancelled: isCancelled)
-            if let mixed {
-                try await mux(
-                    videoURL: videoTemp, audioURL: mixed, outputURL: outputURL,
-                    progress: { value in progress?(0.9 + value * 0.1) }, isCancelled: isCancelled)
-                try? FileManager.default.removeItem(at: mixed)
-            } else {
-                try await RecordingFinalizer.commitFile(staged: videoTemp, destination: outputURL)
-            }
+        try? FileManager.default.removeItem(at: mixedTemp)
+        defer {
             try? FileManager.default.removeItem(at: videoTemp)
-        } catch {
-            try? FileManager.default.removeItem(at: videoTemp)
-            throw error
+            try? FileManager.default.removeItem(at: mixedTemp)
+        }
+        try await renderVideo(
+            inputs: inputs, outputURL: videoTemp,
+            progress: { value in progress?(value * 0.8) }, isCancelled: isCancelled)
+        // The screen track's absolute output start is the export
+        // origin: the mix timeline begins there so audio lands at
+        // its true offset from the first video frame instead of
+        // drifting late by the capture-start latency.
+        let mixed = try await mixAudio(
+            inputs: inputs, origin: inputs.manifest.screenStartOutput,
+            progress: { value in progress?(0.8 + value * 0.1) }, isCancelled: isCancelled)
+        if let mixed {
+            try await mux(
+                videoURL: videoTemp, audioURL: mixed, outputURL: outputURL,
+                progress: { value in progress?(0.9 + value * 0.1) }, isCancelled: isCancelled)
+        } else {
+            try await RecordingFinalizer.commitFile(staged: videoTemp, destination: outputURL)
         }
     }
 
@@ -85,6 +84,12 @@ public enum FlattenedExporter {
             bundleURL: bundleURL, manifest: manifest, decisions: decisions)
         guard screenReader.startReading() else {
             throw OCError(code: .recordingFinalizeFailed, details: ["stage": "gif-reader"])
+        }
+        defer {
+            if screenReader.status == .reading {
+                screenReader.cancelReading()
+            }
+            camera?.cancel()
         }
         _ = camera?.reader.startReading()
         let session = try GIFEncodeSession(url: outputURL, loopCount: 0)
@@ -167,6 +172,12 @@ public enum FlattenedExporter {
             bundleURL: inputs.bundleURL, manifest: inputs.manifest, decisions: inputs.decisions)
         guard reader.startReading() else {
             throw OCError(code: .recordingFinalizeFailed, details: ["stage": "video-reader"])
+        }
+        defer {
+            if reader.status == .reading {
+                reader.cancelReading()
+            }
+            camera?.cancel()
         }
         _ = camera?.reader.startReading()
         let writer = MP4FileWriter()

@@ -23,6 +23,18 @@ extension FlattenedExporter {
             pending = nil
         }
 
+        deinit {
+            cancel()
+        }
+
+        func cancel() {
+            if reader.status == .reading {
+                reader.cancelReading()
+            }
+            pending = nil
+            latest = nil
+        }
+
         /// Pulls the next sample, serving the held lookahead first.
         func nextSample() -> CMSampleBuffer? {
             if let held = pending {
