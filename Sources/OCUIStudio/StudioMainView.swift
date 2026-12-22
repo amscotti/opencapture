@@ -33,6 +33,7 @@ public struct StudioMainView: View {
             StudioTimelineView(model: model)
                 .padding(OCDesignTokens.Geometry.paddingS)
         }
+        .background(OCDesignTokens.Color.windowBackground)
         .ocErrorAlert(item: $model.presentedError)
         .confirmationDialog(
             StudioStrings.unsavedTitle,

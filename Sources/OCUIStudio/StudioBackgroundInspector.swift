@@ -24,6 +24,11 @@ struct BackgroundInspector: View {
                     Text(StudioStrings.backgroundFillImage).tag(FillKind.image)
                 }
                 .onAppear { syncSolidColor(style) }
+                .onChange(of: model.document.background.style) { _, next in
+                    if let next {
+                        syncSolidColor(next)
+                    }
+                }
                 if case .color = style.fill {
                     ColorPicker(StudioStrings.backgroundColor, selection: solidColorBinding, supportsOpacity: false)
                 }

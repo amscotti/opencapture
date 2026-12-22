@@ -385,7 +385,9 @@ struct TimelineRuler: View {
                     }
                     context.stroke(line, with: .color(.secondary), lineWidth: 1)
                     context.draw(
-                        Text(label(for: second)).font(OCDesignTokens.Font.readout).foregroundStyle(.secondary),
+                        Text(label(for: second, step: step))
+                            .font(OCDesignTokens.Font.readout)
+                            .foregroundStyle(.secondary),
                         at: CGPoint(x: tickX + 3, y: 9), anchor: .leading)
                 }
                 second += step
@@ -401,10 +403,16 @@ struct TimelineRuler: View {
         return steps.first { $0 >= target } ?? 300
     }
 
-    private func label(for second: Double) -> String {
-        let minutes = Int(second / 60)
-        let seconds = Int(second.truncatingRemainder(dividingBy: 60))
-        return String(format: "%02d:%02d", minutes, seconds)
+    private func label(for second: Double, step: Double) -> String {
+        let totalTenths = Int((second * 10).rounded())
+        let minutes = totalTenths / 600
+        let remainingTenths = totalTenths % 600
+        if step < 1.0 {
+            let wholeSeconds = remainingTenths / 10
+            let tenths = remainingTenths % 10
+            return String(format: "%02d:%02d.%d", minutes, wholeSeconds, tenths)
+        }
+        return String(format: "%02d:%02d", minutes, remainingTenths / 10)
     }
 }
 
