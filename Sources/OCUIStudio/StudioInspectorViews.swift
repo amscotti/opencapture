@@ -31,6 +31,8 @@ public struct StudioInspectorView: View {
                     BackgroundInspector(model: model)
                 case .zoom:
                     ZoomInspector(model: model)
+                case .callouts:
+                    CalloutsInspector(model: model)
                 case .audio:
                     AudioInspector(model: model)
                 }

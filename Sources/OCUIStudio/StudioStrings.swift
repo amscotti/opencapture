@@ -30,6 +30,7 @@ public enum StudioStrings {
     public static var sectionCamera: String { text("studio.section.camera") }
     public static var sectionBackground: String { text("studio.section.background") }
     public static var sectionZoom: String { text("studio.section.zoom") }
+    public static var sectionCallouts: String { text("studio.section.callouts") }
     public static var sectionAudio: String { text("studio.section.audio") }
 
     // Cursor inspector
@@ -78,6 +79,39 @@ public enum StudioStrings {
     public static var zoomScale: String { text("studio.zoom.scale") }
     public static var zoomAddKey: String { text("studio.zoom.addKey") }
     public static var zoomKeys: String { text("studio.zoom.keys") }
+
+    // Callouts / Notes inspector
+    public static var calloutsAddText: String { text("studio.callouts.addText") }
+    public static var calloutsAddArrow: String { text("studio.callouts.addArrow") }
+    public static var calloutsAddBox: String { text("studio.callouts.addBox") }
+    public static var calloutsClear: String { text("studio.callouts.clear") }
+    public static var calloutsEmpty: String { text("studio.callouts.empty") }
+    public static var calloutsKind: String { text("studio.callouts.kind") }
+    public static var calloutsKindText: String { text("studio.callouts.kind.text") }
+    public static var calloutsKindArrow: String { text("studio.callouts.kind.arrow") }
+    public static var calloutsKindBox: String { text("studio.callouts.kind.box") }
+    public static var calloutsText: String { text("studio.callouts.text") }
+    public static var calloutsStart: String { text("studio.callouts.start") }
+    public static var calloutsEnd: String { text("studio.callouts.end") }
+    public static var calloutsFade: String { text("studio.callouts.fade") }
+    public static var calloutsColor: String { text("studio.callouts.color") }
+    public static var calloutsFontSize: String { text("studio.callouts.fontSize") }
+    public static var calloutsStrokeWidth: String { text("studio.callouts.strokeWidth") }
+    public static var calloutsCurved: String { text("studio.callouts.curved") }
+    public static var calloutsFillOpacity: String { text("studio.callouts.fillOpacity") }
+    public static var calloutsPositionX: String { text("studio.callouts.positionX") }
+    public static var calloutsPositionY: String { text("studio.callouts.positionY") }
+    public static var calloutsEndX: String { text("studio.callouts.endX") }
+    public static var calloutsEndY: String { text("studio.callouts.endY") }
+    public static var calloutsWidth: String { text("studio.callouts.width") }
+    public static var calloutsHeight: String { text("studio.callouts.height") }
+    public static var calloutsDelete: String { text("studio.callouts.delete") }
+    public static var calloutsJump: String { text("studio.callouts.jump") }
+    public static var calloutsDefaultNote: String { text("studio.callouts.defaultNote") }
+    public static var calloutsAddUndo: String { text("studio.callouts.undo.add") }
+    public static var calloutsEditUndo: String { text("studio.callouts.undo.edit") }
+    public static var calloutsRemoveUndo: String { text("studio.callouts.undo.remove") }
+    public static var a11yCalloutBar: String { text("studio.a11y.calloutBar") }
 
     // Audio inspector
     public static var audioMic: String { text("studio.audio.mic") }
@@ -139,7 +173,7 @@ public enum StudioStrings {
         "studio.window.closeWithoutSaving", "studio.window.cancel", "studio.window.unsavedTitle",
         "studio.window.unsavedMessage",
         "studio.section.cursor", "studio.section.clicks", "studio.section.keys", "studio.section.camera",
-        "studio.section.background", "studio.section.zoom", "studio.section.audio",
+        "studio.section.background", "studio.section.zoom", "studio.section.callouts", "studio.section.audio",
         "studio.cursor.show", "studio.cursor.size", "studio.cursor.smooth", "studio.cursor.highlight",
         "studio.clicks.show", "studio.clicks.size", "studio.clicks.animated",
         "studio.keys.show", "studio.keys.shortcutsOnly",
@@ -151,6 +185,17 @@ public enum StudioStrings {
         "studio.background.shadow",
         "studio.zoom.smart", "studio.zoom.generate", "studio.zoom.clear", "studio.zoom.scale",
         "studio.zoom.addKey", "studio.zoom.keys",
+        "studio.callouts.addText", "studio.callouts.addArrow", "studio.callouts.addBox",
+        "studio.callouts.clear", "studio.callouts.empty", "studio.callouts.kind",
+        "studio.callouts.kind.text", "studio.callouts.kind.arrow", "studio.callouts.kind.box",
+        "studio.callouts.text", "studio.callouts.start", "studio.callouts.end",
+        "studio.callouts.fade", "studio.callouts.color", "studio.callouts.fontSize",
+        "studio.callouts.strokeWidth", "studio.callouts.curved", "studio.callouts.fillOpacity",
+        "studio.callouts.positionX", "studio.callouts.positionY", "studio.callouts.endX",
+        "studio.callouts.endY", "studio.callouts.width", "studio.callouts.height",
+        "studio.callouts.delete", "studio.callouts.jump", "studio.callouts.defaultNote",
+        "studio.callouts.undo.add", "studio.callouts.undo.edit", "studio.callouts.undo.remove",
+        "studio.a11y.calloutBar",
         "studio.audio.mic", "studio.audio.system", "studio.audio.mixed", "studio.audio.mute",
         "studio.audio.volume", "studio.audio.mono",
         "studio.blur.intensity",

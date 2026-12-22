@@ -219,12 +219,37 @@ extension StudioRenderGraph {
         return context.makeImage() ?? frame
     }
 
+    static func applyCallouts(
+        _ frame: CGImage, document: StudioProjectDocument, at timelineTime: Double
+    ) -> CGImage {
+        let items = StudioCallout.activeDrawItems(in: document.callouts, at: timelineTime)
+        guard !items.isEmpty else {
+            return frame
+        }
+        return CalloutDrawing.render(
+            items: items, onto: frame, size: CGSize(width: frame.width, height: frame.height)) ?? frame
+    }
+
+    static func applyCallouts(
+        _ overlay: CGImage?, document: StudioProjectDocument, at timelineTime: Double, size: CGSize
+    ) -> CGImage? {
+        let items = StudioCallout.activeDrawItems(in: document.callouts, at: timelineTime)
+        guard !items.isEmpty else {
+            return overlay
+        }
+        return CalloutDrawing.render(items: items, onto: overlay, size: size)
+    }
+
     static func hasActiveOverlays(
         document: StudioProjectDocument,
         journal: EventJournal,
         cameraImage: CGImage?,
-        at overlayTime: Double
+        at overlayTime: Double,
+        timelineTime: Double? = nil
     ) -> Bool {
+        if let timelineTime, !StudioCallout.activeDrawItems(in: document.callouts, at: timelineTime).isEmpty {
+            return true
+        }
         if let camera = document.camera, camera.visible, cameraImage != nil {
             return true
         }
@@ -252,8 +277,12 @@ extension StudioRenderGraph {
         document: StudioProjectDocument,
         journal: EventJournal,
         cameraImage: CGImage?,
-        at overlayTime: Double
+        at overlayTime: Double,
+        timelineTime: Double? = nil
     ) -> OverlaySignature? {
+        if let timelineTime, !StudioCallout.activeDrawItems(in: document.callouts, at: timelineTime).isEmpty {
+            return nil
+        }
         if let camera = document.camera, camera.visible, cameraImage != nil {
             return nil
         }

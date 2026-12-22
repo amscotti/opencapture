@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "studio.a11y.calloutBar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Callout bar"
+          }
+        }
+      }
+    },
     "studio.a11y.loading": {
       "localizations": {
         "en": {
@@ -261,6 +271,306 @@
         }
       }
     },
+    "studio.callouts.addArrow": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Arrow"
+          }
+        }
+      }
+    },
+    "studio.callouts.addBox": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Box"
+          }
+        }
+      }
+    },
+    "studio.callouts.addText": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Note"
+          }
+        }
+      }
+    },
+    "studio.callouts.clear": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        }
+      }
+    },
+    "studio.callouts.color": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color"
+          }
+        }
+      }
+    },
+    "studio.callouts.curved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Curved"
+          }
+        }
+      }
+    },
+    "studio.callouts.defaultNote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note"
+          }
+        }
+      }
+    },
+    "studio.callouts.delete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete callout"
+          }
+        }
+      }
+    },
+    "studio.callouts.empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a text note, arrow, or highlight box at the playhead."
+          }
+        }
+      }
+    },
+    "studio.callouts.end": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End"
+          }
+        }
+      }
+    },
+    "studio.callouts.endX": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End X"
+          }
+        }
+      }
+    },
+    "studio.callouts.endY": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End Y"
+          }
+        }
+      }
+    },
+    "studio.callouts.fade": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fade"
+          }
+        }
+      }
+    },
+    "studio.callouts.fillOpacity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fill Opacity"
+          }
+        }
+      }
+    },
+    "studio.callouts.fontSize": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Font Size"
+          }
+        }
+      }
+    },
+    "studio.callouts.height": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Height"
+          }
+        }
+      }
+    },
+    "studio.callouts.jump": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jump to callout"
+          }
+        }
+      }
+    },
+    "studio.callouts.kind": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kind"
+          }
+        }
+      }
+    },
+    "studio.callouts.kind.arrow": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrow"
+          }
+        }
+      }
+    },
+    "studio.callouts.kind.box": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Box"
+          }
+        }
+      }
+    },
+    "studio.callouts.kind.text": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note"
+          }
+        }
+      }
+    },
+    "studio.callouts.positionX": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X"
+          }
+        }
+      }
+    },
+    "studio.callouts.positionY": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Y"
+          }
+        }
+      }
+    },
+    "studio.callouts.start": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        }
+      }
+    },
+    "studio.callouts.strokeWidth": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stroke"
+          }
+        }
+      }
+    },
+    "studio.callouts.text": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text"
+          }
+        }
+      }
+    },
+    "studio.callouts.undo.add": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Callout"
+          }
+        }
+      }
+    },
+    "studio.callouts.undo.edit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Callout"
+          }
+        }
+      }
+    },
+    "studio.callouts.undo.remove": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Callout"
+          }
+        }
+      }
+    },
+    "studio.callouts.width": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Width"
+          }
+        }
+      }
+    },
     "studio.camera.fullscreen": {
       "localizations": {
         "en": {
@@ -473,22 +783,22 @@
         }
       }
     },
-    "studio.export.destination": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Destination"
-          }
-        }
-      }
-    },
     "studio.export.continueEditing": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Continue editing"
+          }
+        }
+      }
+    },
+    "studio.export.destination": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination"
           }
         }
       }
@@ -593,6 +903,16 @@
         }
       }
     },
+    "studio.section.callouts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes"
+          }
+        }
+      }
+    },
     "studio.section.camera": {
       "localizations": {
         "en": {
@@ -653,22 +973,22 @@
         }
       }
     },
-    "studio.timeline.split": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Split at playhead"
-          }
-        }
-      }
-    },
     "studio.timeline.speed": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Playback speed"
+          }
+        }
+      }
+    },
+    "studio.timeline.split": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split at playhead"
           }
         }
       }

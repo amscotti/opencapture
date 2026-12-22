@@ -21,6 +21,7 @@ public struct StudioProjectDocument: Sendable, Hashable, Equatable, Codable {
     public var background: StudioBackgroundDecisions
     public var blur: MotionBlurSettings
     public var audio: StudioAudioMix
+    public var callouts: [StudioCallout]
     public var unknownFields: JSONObject
 
     public init(
@@ -35,6 +36,7 @@ public struct StudioProjectDocument: Sendable, Hashable, Equatable, Codable {
         background: StudioBackgroundDecisions = StudioBackgroundDecisions(),
         blur: MotionBlurSettings = MotionBlurSettings(),
         audio: StudioAudioMix = StudioAudioMix(),
+        callouts: [StudioCallout] = [],
         unknownFields: JSONObject = [:]
     ) {
         self.version = version
@@ -48,6 +50,7 @@ public struct StudioProjectDocument: Sendable, Hashable, Equatable, Codable {
         self.background = background
         self.blur = blur
         self.audio = audio
+        self.callouts = callouts
         self.unknownFields = unknownFields
     }
 
@@ -63,6 +66,7 @@ public struct StudioProjectDocument: Sendable, Hashable, Equatable, Codable {
         case background
         case blur
         case audio
+        case callouts
     }
 
     public init(from decoder: Decoder) throws {
@@ -81,6 +85,7 @@ public struct StudioProjectDocument: Sendable, Hashable, Equatable, Codable {
             ?? StudioBackgroundDecisions()
         blur = try container.decodeIfPresent(MotionBlurSettings.self, forKey: .blur) ?? MotionBlurSettings()
         audio = try container.decodeIfPresent(StudioAudioMix.self, forKey: .audio) ?? StudioAudioMix()
+        callouts = try container.decodeIfPresent([StudioCallout].self, forKey: .callouts) ?? []
         let all = try decoder.singleValueContainer().decode([String: JSONValue].self)
         let known = Set(KnownKeys.allCases.map { $0.rawValue })
         unknownFields = JSONObject(all.filter { !known.contains($0.key) })

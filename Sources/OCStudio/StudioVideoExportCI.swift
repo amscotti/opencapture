@@ -70,7 +70,7 @@ extension StudioRenderer {
                 sourceTime + (document.source.kind == .bundle ? document.source.screenStartOutput : 0)
             let signature = StudioRenderGraph.overlaySignature(
                 document: document, journal: tick.revision.journal,
-                cameraImage: tick.sources.camera?.current, at: overlayTime)
+                cameraImage: tick.sources.camera?.current, at: overlayTime, timelineTime: timeline)
             return [
                 composeForegroundCI(
                     ForegroundSampleRequest(
@@ -110,7 +110,7 @@ extension StudioRenderer {
                 sampleSource + (document.source.kind == .bundle ? document.source.screenStartOutput : 0)
             let signature = StudioRenderGraph.overlaySignature(
                 document: document, journal: tick.revision.journal,
-                cameraImage: cameraImage, at: overlayTime)
+                cameraImage: cameraImage, at: overlayTime, timelineTime: sampleTimeline)
             if let last = lastSample, let signature,
                 last.buffer === buffer, last.zoom == zoom, last.signature == signature
             {
@@ -167,7 +167,7 @@ extension StudioRenderer {
         } else {
             shouldDrawOverlays = StudioRenderGraph.hasActiveOverlays(
                 document: document, journal: request.journal,
-                cameraImage: request.cameraImage, at: request.overlayTime)
+                cameraImage: request.cameraImage, at: request.overlayTime, timelineTime: request.timelineTime)
         }
         if shouldDrawOverlays {
             let moment = FrameMoment(journal: request.journal, time: request.overlayTime)
@@ -178,14 +178,16 @@ extension StudioRenderer {
                 keysVisible: document.keys.visible,
                 keysShortcutsOnly: document.keys.shortcutsOnly,
                 camera: document.camera)
-            if var overlayCG = RecordingCompositor.compositeOverlays(
+            var overlayCG = RecordingCompositor.compositeOverlays(
                 moment: moment, cameraFrame: request.cameraImage,
                 decisions: decisions, outputSize: request.extent.size)
-            {
-                if let highlight = document.cursor.highlight {
-                    overlayCG = StudioRenderGraph.applyHighlight(
-                        overlayCG, highlight: highlight, journal: request.journal, at: request.overlayTime)
-                }
+            if let highlight = document.cursor.highlight, let existing = overlayCG {
+                overlayCG = StudioRenderGraph.applyHighlight(
+                    existing, highlight: highlight, journal: request.journal, at: request.overlayTime)
+            }
+            overlayCG = StudioRenderGraph.applyCallouts(
+                overlayCG, document: document, at: request.timelineTime, size: request.extent.size)
+            if let overlayCG {
                 current = CIImage(cgImage: overlayCG).composited(over: current)
             }
         }

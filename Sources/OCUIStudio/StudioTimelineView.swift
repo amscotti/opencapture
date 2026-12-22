@@ -159,6 +159,9 @@ public struct StudioTimelineView: View {
                             duration: model.timelineDuration, pointsPerSecond: model.pointsPerSecond,
                             width: contentWidth)
                         segmentsLayer(width: contentWidth)
+                        if !model.document.callouts.isEmpty {
+                            calloutsLayer
+                        }
                         selectionOverlay(width: contentWidth, height: proxy.size.height)
                         playheadLine(width: contentWidth, height: proxy.size.height)
                         // The target occupies real layout space: a visual
@@ -191,7 +194,7 @@ public struct StudioTimelineView: View {
                 }
             }
         }
-        .frame(height: 96)
+        .frame(height: model.document.callouts.isEmpty ? 96 : 114)
     }
 
     /// Option-drag on the timeline selects a cut range; a plain drag
@@ -243,6 +246,57 @@ public struct StudioTimelineView: View {
             }
         }
         .padding(.top, 20)
+    }
+
+    private var calloutsLayer: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(model.document.callouts) { callout in
+                let startX = max(callout.startTime, 0) * model.pointsPerSecond
+                let barWidth = max(callout.duration * model.pointsPerSecond, 8)
+                let isSelected = model.selectedCalloutID == callout.id
+                let barColor = Color(
+                    red: callout.color.red, green: callout.color.green, blue: callout.color.blue)
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(barColor.opacity(isSelected ? 0.85 : 0.55))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 3)
+                            .strokeBorder(
+                                isSelected ? Color.primary : barColor.opacity(0.9),
+                                lineWidth: isSelected ? 1.5 : 0.75)
+                    )
+                    .overlay(alignment: .leading) {
+                        if barWidth >= 32 {
+                            Text(calloutBarLabel(callout))
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .padding(.horizontal, 4)
+                        }
+                    }
+                    .frame(width: barWidth, height: 14)
+                    .offset(x: startX)
+                    .onTapGesture {
+                        model.selectedCalloutID = callout.id
+                        model.section = .callouts
+                        model.seek(to: callout.startTime)
+                    }
+                    .accessibilityLabel(StudioStrings.a11yCalloutBar)
+                    .accessibilityValue(calloutBarLabel(callout))
+            }
+        }
+        .padding(.top, 80)
+    }
+
+    private func calloutBarLabel(_ callout: StudioCallout) -> String {
+        switch callout.kind {
+        case .text:
+            let trimmed = callout.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? StudioStrings.calloutsKindText : trimmed
+        case .arrow:
+            return StudioStrings.calloutsKindArrow
+        case .box:
+            return StudioStrings.calloutsKindBox
+        }
     }
 
     private func segmentBlock(_ segment: StudioSegment, width: Double) -> some View {

@@ -17,6 +17,7 @@ public enum StudioInspectorSection: String, Sendable, Hashable, Equatable, CaseI
     case camera
     case background
     case zoom
+    case callouts
     case audio
 
     public var id: String {
@@ -31,6 +32,7 @@ public enum StudioInspectorSection: String, Sendable, Hashable, Equatable, CaseI
         case .camera: return StudioStrings.sectionCamera
         case .background: return StudioStrings.sectionBackground
         case .zoom: return StudioStrings.sectionZoom
+        case .callouts: return StudioStrings.sectionCallouts
         case .audio: return StudioStrings.sectionAudio
         }
     }
@@ -43,6 +45,7 @@ public enum StudioInspectorSection: String, Sendable, Hashable, Equatable, CaseI
         case .camera: return "video"
         case .background: return "photo"
         case .zoom: return "magnifyingglass"
+        case .callouts: return "text.bubble"
         case .audio: return "speaker.wave.2"
         }
     }
@@ -68,6 +71,7 @@ public final class StudioDocumentModel {
     public var pointsPerSecond = 40.0
     /// Selected timeline range for cut (nil = no selection).
     public var selection: Range<Double>?
+    public var selectedCalloutID: UUID?
     public var presentedError: PresentedError?
     public var exportModel: StudioExportModel?
     /// True while the export sheet shows (model-owned so menu
@@ -402,6 +406,70 @@ public final class StudioDocumentModel {
         keys.sort { $0.time < $1.time }
         updated.zoom = StudioZoomTrack(keys: keys)
         perform(StudioReplaceCommand(label: StudioStrings.zoomAddKey, old: document, new: updated))
+    }
+
+    // MARK: - Callouts
+
+    public func addCallout(_ callout: StudioCallout) {
+        var updated = document
+        updated.callouts.append(callout)
+        updated.callouts.sort { lhs, rhs in
+            if lhs.startTime != rhs.startTime { return lhs.startTime < rhs.startTime }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+        selectedCalloutID = callout.id
+        perform(StudioReplaceCommand(label: StudioStrings.calloutsAddUndo, old: document, new: updated))
+    }
+
+    @discardableResult
+    public func addCallout(kind: StudioCalloutKind) -> StudioCallout {
+        let start = min(max(playhead, 0), timelineDuration)
+        let end = min(max(start + 3.0, start + 0.25), max(timelineDuration, start + 0.25))
+        let callout = StudioCallout(
+            kind: kind,
+            startTime: start,
+            endTime: end,
+            text: kind == .text ? StudioStrings.calloutsDefaultNote : "")
+        addCallout(callout)
+        return callout
+    }
+
+    public func updateCallout(_ callout: StudioCallout, coalesceKey: String? = nil) {
+        guard let index = document.callouts.firstIndex(where: { $0.id == callout.id }) else {
+            return
+        }
+        guard document.callouts[index] != callout else {
+            return
+        }
+        var updated = document.callouts
+        updated[index] = callout
+        updated.sort { lhs, rhs in
+            if lhs.startTime != rhs.startTime { return lhs.startTime < rhs.startTime }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+        set(\.callouts, to: updated, label: StudioStrings.calloutsEditUndo, coalesceKey: coalesceKey)
+    }
+
+    public func removeCallout(id: UUID) {
+        guard document.callouts.contains(where: { $0.id == id }) else {
+            return
+        }
+        var updated = document
+        updated.callouts.removeAll { $0.id == id }
+        if selectedCalloutID == id {
+            selectedCalloutID = updated.callouts.first?.id
+        }
+        perform(StudioReplaceCommand(label: StudioStrings.calloutsRemoveUndo, old: document, new: updated))
+    }
+
+    public func clearCallouts() {
+        guard !document.callouts.isEmpty else {
+            return
+        }
+        var updated = document
+        updated.callouts = []
+        selectedCalloutID = nil
+        perform(StudioReplaceCommand(label: StudioStrings.calloutsClear, old: document, new: updated))
     }
 
 }

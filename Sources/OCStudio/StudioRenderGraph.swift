@@ -102,7 +102,7 @@ public enum StudioRenderGraph {
                     + (inputs.document.source.kind == .bundle ? inputs.document.source.screenStartOutput : 0)
                 if !hasActiveOverlays(
                     document: inputs.document, journal: inputs.journal,
-                    cameraImage: camera, at: overlayTime)
+                    cameraImage: camera, at: overlayTime, timelineTime: inputs.timelineTime)
                 {
                     return screen
                 }
@@ -121,9 +121,10 @@ public enum StudioRenderGraph {
                 else {
                     return nil
                 }
-                return applyHighlight(
+                let highlighted = applyHighlight(
                     overlaid, highlight: inputs.document.cursor.highlight,
                     journal: inputs.journal, at: overlayTime)
+                return applyCallouts(highlighted, document: inputs.document, at: inputs.timelineTime)
             }
         }
         return renderFullCI(
@@ -167,7 +168,7 @@ public enum StudioRenderGraph {
                     sampleSource + (document.source.kind == .bundle ? document.source.screenStartOutput : 0)
                 let signature = overlaySignature(
                     document: document, journal: inputs.journal,
-                    cameraImage: camera, at: overlayTime)
+                    cameraImage: camera, at: overlayTime, timelineTime: sampleTimeline)
                 if let last = lastSample, let signature,
                     last.screen === screen, last.zoom == zoom, last.signature == signature
                 {
@@ -188,15 +189,17 @@ public enum StudioRenderGraph {
                         keysVisible: document.keys.visible,
                         keysShortcutsOnly: document.keys.shortcutsOnly,
                         camera: document.camera)
-                    if var overlayCG = RecordingCompositor.compositeOverlays(
+                    var overlayCG = RecordingCompositor.compositeOverlays(
                         moment: moment, cameraFrame: camera,
                         decisions: decisions, outputSize: extent.size)
-                    {
-                        if let highlight = document.cursor.highlight {
-                            overlayCG = applyHighlight(
-                                overlayCG, highlight: highlight,
-                                journal: inputs.journal, at: overlayTime)
-                        }
+                    if let highlight = document.cursor.highlight, let existing = overlayCG {
+                        overlayCG = applyHighlight(
+                            existing, highlight: highlight,
+                            journal: inputs.journal, at: overlayTime)
+                    }
+                    overlayCG = applyCallouts(
+                        overlayCG, document: document, at: sampleTimeline, size: extent.size)
+                    if let overlayCG {
                         current = CIImage(cgImage: overlayCG).composited(over: current)
                     }
                 }
@@ -349,6 +352,15 @@ public enum StudioRenderGraph {
             style.shadowOffsetY *= scale
             scaled.background.style = style
         }
+        if !scaled.callouts.isEmpty {
+            scaled.callouts = scaled.callouts.map { callout in
+                var copy = callout
+                copy.fontSize = max(callout.fontSize * scale, 1)
+                copy.strokeWidth = max(callout.strokeWidth * scale, 0.5)
+                copy.cornerRadius = max(callout.cornerRadius * scale, 0)
+                return copy
+            }
+        }
         return scaled
     }
 
@@ -432,7 +444,8 @@ public enum StudioRenderGraph {
         }
         let highlighted = applyHighlight(
             overlaid, highlight: document.cursor.highlight, journal: inputs.journal, at: overlayTime)
-        return applyZoom(highlighted, value: document.zoom.value(at: timelineTime))
+        let annotated = applyCallouts(highlighted, document: document, at: timelineTime)
+        return applyZoom(annotated, value: document.zoom.value(at: timelineTime))
     }
 
 }
