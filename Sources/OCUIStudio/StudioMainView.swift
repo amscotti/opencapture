@@ -58,17 +58,20 @@ public struct StudioMainView: View {
 
     private var toolbar: some View {
         HStack(spacing: OCDesignTokens.Geometry.paddingS) {
-            Button(StudioStrings.save) { _ = onSave?() }
-                .buttonStyle(.bordered)
-                .keyboardShortcut("s", modifiers: .command)
-                .help("\(StudioStrings.save) (⌘S)")
-                .disabled(!model.isDirty)
-            Spacer()
-            if model.isDirty {
-                Text("•")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+            HStack(spacing: OCDesignTokens.Geometry.paddingXS) {
+                Button(StudioStrings.save) { _ = onSave?() }
+                    .buttonStyle(.bordered)
+                    .keyboardShortcut("s", modifiers: .command)
+                    .help("\(StudioStrings.save) (⌘S)")
+                    .disabled(!model.isDirty)
+                if model.isDirty {
+                    Circle()
+                        .fill(OCDesignTokens.Color.accentPrimary)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                }
             }
+            Spacer()
             Button(StudioStrings.export) {
                 model.requestExport()
             }

@@ -3,8 +3,9 @@ import Foundation
 import OCCore
 import OCRecording
 import OCStudio
-import OCUIStudio
 import Testing
+
+@testable import OCUIStudio
 
 private func testDocument() -> StudioProjectDocument {
     StudioProjectDocument(
@@ -425,5 +426,11 @@ private func testModel() -> StudioDocumentModel {
         model.redo()
         #expect(model.segments[0].rate == 2.0)
         #expect(abs(model.document.zoom.keys[1].time - 2.0) < 0.000_001)
+    }
+
+    @Test func timeReadoutFormatsSubSecondTenths() {
+        #expect(StudioTimeReadout.formatTime(0.6, includeTenths: true) == "00:00.6")
+        #expect(StudioTimeReadout.formatTime(0.75, includeTenths: true) == "00:00.8")
+        #expect(StudioTimeReadout.formatTime(12.4, includeTenths: false) == "00:12")
     }
 }

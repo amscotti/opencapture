@@ -49,6 +49,8 @@ struct StudioToggleRow: View {
 
     var body: some View {
         Toggle(title, isOn: $isOn)
+            .toggleStyle(.switch)
+            .controlSize(.small)
             .font(OCDesignTokens.Font.body)
     }
 }
@@ -58,19 +60,21 @@ struct StudioSliderRow: View {
     var title: String
     @Binding var value: Double
     var range: ClosedRange<Double>
+    var format: (Double) -> String = { String(format: "%.2f", $0) }
 
     var body: some View {
+        let formatted = format(value)
         VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingXS) {
             HStack {
                 Text(title).font(OCDesignTokens.Font.body)
                 Spacer()
-                Text(String(format: "%.2f", value))
+                Text(formatted)
                     .font(OCDesignTokens.Font.readout)
                     .foregroundStyle(.secondary)
             }
             Slider(value: $value, in: range)
                 .accessibilityLabel(title)
-                .accessibilityValue(String(format: "%.2f", value))
+                .accessibilityValue(formatted)
         }
     }
 }

@@ -41,18 +41,21 @@ struct BackgroundInspector: View {
                     title: StudioStrings.backgroundPadding,
                     value: styleBinding(
                         \.padding, fallback: 48, label: StudioStrings.backgroundPadding, key: "bg-padding"),
-                    range: 0...160)
+                    range: 0...160,
+                    format: { "\(Int($0.rounded())) pt" })
                 StudioSliderRow(
                     title: StudioStrings.backgroundCornerRadius,
                     value: styleBinding(
                         \.contentCornerRadius, fallback: 12, label: StudioStrings.backgroundCornerRadius,
                         key: "bg-radius"),
-                    range: 0...48)
+                    range: 0...48,
+                    format: { "\(Int($0.rounded())) pt" })
                 StudioSliderRow(
                     title: StudioStrings.backgroundShadow,
                     value: styleBinding(
                         \.shadowOpacity, fallback: 0.35, label: StudioStrings.backgroundShadow, key: "bg-shadow"),
-                    range: 0...1)
+                    range: 0...1,
+                    format: { "\(Int(($0 * 100).rounded()))%" })
             }
         }
     }

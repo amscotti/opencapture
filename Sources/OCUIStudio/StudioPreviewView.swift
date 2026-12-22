@@ -86,19 +86,26 @@ public struct StudioTimeReadout: View {
     }
 
     public var body: some View {
-        Text("\(Self.formatTime(current)) / \(Self.formatTime(total))")
+        let showTenths = total > 0 && total < 10
+        let currentText = Self.formatTime(current, includeTenths: showTenths)
+        let totalText = Self.formatTime(total, includeTenths: showTenths)
+        Text("\(currentText) / \(totalText)")
             .font(OCDesignTokens.Font.readout)
             .foregroundStyle(.secondary)
             .accessibilityLabel(
-                String(
-                    format: StudioStrings.a11yPlaybackPosition,
-                    Self.formatTime(current), Self.formatTime(total)))
+                String(format: StudioStrings.a11yPlaybackPosition, currentText, totalText))
     }
 
-    /// `mm:ss` readout shared by the transport label and the
-    /// trim-handle accessibility values.
-    static func formatTime(_ time: Double) -> String {
+    /// `mm:ss` (or `mm:ss.t` for sub-10s clips) readout shared by the
+    /// transport label and the trim-handle accessibility values.
+    nonisolated static func formatTime(_ time: Double, includeTenths: Bool = false) -> String {
         let clamped = max(time, 0)
+        if includeTenths {
+            let totalTenths = Int((clamped * 10).rounded())
+            let minutes = totalTenths / 600
+            let remaining = totalTenths % 600
+            return String(format: "%02d:%02d.%d", minutes, remaining / 10, remaining % 10)
+        }
         let minutes = Int(clamped / 60)
         let seconds = Int(clamped.truncatingRemainder(dividingBy: 60))
         return String(format: "%02d:%02d", minutes, seconds)
