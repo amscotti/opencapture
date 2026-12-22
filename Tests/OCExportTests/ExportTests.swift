@@ -269,4 +269,57 @@ import Testing
         try await pipeline.commit(prepared, to: destination)
         #expect(try Data(contentsOf: destination) == Data("movie-bytes".utf8))
     }
+
+    @Test func mp4FileWriterPlacesMoovBeforeMdat() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let outputURL = root.appendingPathComponent("faststart.mp4")
+        let writer = MP4FileWriter()
+        try writer.start(url: outputURL, width: 128, height: 128, frameRate: .fps30, codec: .h264)
+        var pixelBuffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault, 128, 128, kCVPixelFormatType_32BGRA, nil, &pixelBuffer)
+        #expect(status == kCVReturnSuccess)
+        let buffer = try #require(pixelBuffer)
+        for frame in 0..<5 {
+            let pts = CMTime(value: CMTimeValue(frame), timescale: 30)
+            #expect(writer.append(buffer, at: pts))
+        }
+        _ = try await writer.finish()
+        let atoms = try topLevelMP4Atoms(url: outputURL)
+        let moov = try #require(atoms["moov"])
+        let mdat = try #require(atoms["mdat"])
+        #expect(moov < mdat)
+    }
+
+    private func topLevelMP4Atoms(url: URL) throws -> [String: UInt64] {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        var offsets: [String: UInt64] = [:]
+        var cursor = 0
+        while cursor + 8 <= data.count {
+            let rawSize =
+                (UInt64(data[cursor]) << 24) | (UInt64(data[cursor + 1]) << 16)
+                | (UInt64(data[cursor + 2]) << 8) | UInt64(data[cursor + 3])
+            let name = String(bytes: data[(cursor + 4)..<(cursor + 8)], encoding: .ascii) ?? ""
+            if offsets[name] == nil {
+                offsets[name] = UInt64(cursor)
+            }
+            let atomSize: UInt64
+            if rawSize == 1, cursor + 16 <= data.count {
+                var extended: UInt64 = 0
+                for byteIndex in 0..<8 {
+                    extended = (extended << 8) | UInt64(data[cursor + 8 + byteIndex])
+                }
+                atomSize = extended
+            } else if rawSize == 0 {
+                break
+            } else {
+                atomSize = rawSize
+            }
+            guard atomSize >= 8 else { break }
+            cursor += Int(atomSize)
+        }
+        return offsets
+    }
 }

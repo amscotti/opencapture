@@ -139,6 +139,7 @@ extension FlattenedExporter {
         }
         session.outputURL = outputURL
         session.outputFileType = .mp4
+        session.shouldOptimizeForNetworkUse = true
         try await runMuxExport(session: session, progress: progress, isCancelled: isCancelled)
     }
 

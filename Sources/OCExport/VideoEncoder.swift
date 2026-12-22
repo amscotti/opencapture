@@ -207,6 +207,7 @@ public final class MP4FileWriter: @unchecked Sendable {
     ) throws {
         let settings = Self.videoSettings(width: width, height: height, frameRate: frameRate, codec: codec)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = true
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = true
         guard writer.canAdd(input) else {

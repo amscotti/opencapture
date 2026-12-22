@@ -246,6 +246,7 @@ public enum StudioRenderer {
         }
         session.outputURL = outputURL
         session.outputFileType = .mp4
+        session.shouldOptimizeForNetworkUse = true
         session.exportAsynchronously {}
         while true {
             if isCancelled?() == true {
