@@ -266,6 +266,25 @@ public enum RecordingReconciler {
         }
     }
 
+    /// Removes all inactive staging entries under `stagingRoot`
+    /// (`*.staging`, `*.flattened.*`, `recovered/`, `quarantine/`).
+    /// No-ops immediately when a recording is active so live takes
+    /// are never touched.
+    @discardableResult
+    public static func clearInactiveStaging(stagingRoot: URL, isRecordingActive: Bool) -> Int {
+        guard !isRecordingActive else {
+            return 0
+        }
+        let manager = FileManager.default
+        let contents =
+            (try? manager.contentsOfDirectory(at: stagingRoot, includingPropertiesForKeys: nil)) ?? []
+        var removed = 0
+        for url in contents where (try? manager.removeItem(at: url)) != nil {
+            removed += 1
+        }
+        return removed
+    }
+
     private static func isStale(_ url: URL) -> Bool {
         let modified =
             (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)

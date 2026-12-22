@@ -191,4 +191,20 @@ import Testing
             #expect(RecordingReconciler.recoveredBundles(stagingRoot: root).isEmpty)
         }
     }
+
+    @Test func clearInactiveStagingSkipsWhenRecordingActiveAndClearsWhenIdle() throws {
+        let root = try tempDir(named: "oc-clear-staging")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let liveStage = root.appendingPathComponent("take.staging", isDirectory: true)
+        let flattened = root.appendingPathComponent("clip.flattened.mp4")
+        let quarantine = root.appendingPathComponent("quarantine", isDirectory: true)
+        try FileManager.default.createDirectory(at: liveStage, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: quarantine, withIntermediateDirectories: true)
+        try Data("mp4".utf8).write(to: flattened)
+        #expect(RecordingReconciler.clearInactiveStaging(stagingRoot: root, isRecordingActive: true) == 0)
+        #expect(FileManager.default.fileExists(atPath: liveStage.path))
+        #expect(RecordingReconciler.clearInactiveStaging(stagingRoot: root, isRecordingActive: false) == 3)
+        let remaining = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        #expect(remaining.isEmpty)
+    }
 }

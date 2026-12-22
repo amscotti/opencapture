@@ -4,6 +4,7 @@ import Foundation
 import OCCore
 import OCHistory
 import OCPlatform
+import OCRecording
 import OCSettings
 import OCUIEditor
 import OCUIHistory
@@ -251,10 +252,13 @@ extension AppDelegate {
                 let historyRemoved = await historyStore.clear()
                 let pinsRemoved = await self?.clearPins() ?? 0
                 let tempRemoved = await filesStore.reconcileAbandonedStages()
+                let recordingActive = await MainActor.run { self?.session.recordingRun != nil }
+                let recordingTempRemoved = RecordingReconciler.clearInactiveStaging(
+                    stagingRoot: OCPaths.default().recordingsTemp, isRecordingActive: recordingActive)
                 let logsRemoved = AppDelegate.clearLogs()
                 return ClearManagedDataReport(
                     historyRemoved: historyRemoved, pinsRemoved: pinsRemoved,
-                    tempRemoved: tempRemoved, logsRemoved: logsRemoved)
+                    tempRemoved: tempRemoved + recordingTempRemoved, logsRemoved: logsRemoved)
             })
     }
 
