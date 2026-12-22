@@ -146,7 +146,7 @@ public struct StudioUpdateProjectTool: MCPToolHandler {
         MCPToolDefinition(
             name: "studio_update_project",
             description:
-                "Applies validated partial edits to a Studio .ocproj (timelineOp cut/split/trim/resetSegments, zoom keys/clear/generateSmartZoom, cursor, clicks, keys, camera, background with optional imagePath, blur, audio) and saves atomically. Pass outputProjectPath to copy or overwrite: true to update in place.",
+                "Applies validated partial edits to a Studio .ocproj (timelineOp cut/split/trim/setRate/resetSegments, zoom keys/clear/generateSmartZoom, cursor, clicks, keys, camera, background with optional imagePath, blur, audio with optional speedMode) and saves atomically. Pass outputProjectPath to copy or overwrite: true to update in place.",
             inputSchema: .object([
                 "type": .string("object"),
                 "required": .array([.string("projectPath")]),
@@ -511,6 +511,27 @@ private enum StudioPatchApplier {
                 throw MCPProtocolError.invalidParams("Unknown segmentId: \(idString)")
             }
             document.segments = updated
+        case "setRate":
+            guard
+                let idString = dict["segmentId"]?.stringValue,
+                let id = UUID(uuidString: idString),
+                let rate = dict["rate"]?.doubleValue,
+                rate.isFinite,
+                rate >= StudioSegment.minRate,
+                rate <= StudioSegment.maxRate
+            else {
+                throw MCPProtocolError.invalidParams(
+                    "timelineOp setRate requires UUID segmentId and finite rate in \(StudioSegment.minRate)...\(StudioSegment.maxRate)"
+                )
+            }
+            guard let updated = StudioTimeMap.setRate(document.segments, id: id, rate: rate) else {
+                throw MCPProtocolError.invalidParams("Unknown segmentId: \(idString)")
+            }
+            if !document.zoom.keys.isEmpty {
+                document.zoom.keys = StudioTimeMap.remapZoomKeys(
+                    document.zoom.keys, from: document.segments, to: updated)
+            }
+            document.segments = updated
         case "resetSegments":
             document.segments = [StudioSegment(sourceStart: 0, sourceEnd: maxDuration)]
         default:
@@ -724,6 +745,14 @@ private enum StudioPatchApplier {
                 dict, "mixedGain", default: document.audio.mixedGain)
         }
         if let mono = dict["mono"]?.boolValue { document.audio.mono = mono }
+        if let rawSpeedMode = dict["speedMode"] {
+            guard let modeString = rawSpeedMode.stringValue,
+                let mode = StudioAudioSpeedMode(rawValue: modeString)
+            else {
+                throw MCPProtocolError.invalidParams("audio.speedMode must be 'timePitch' or 'mute'")
+            }
+            document.audio.speedMode = mode
+        }
     }
 }
 
@@ -736,6 +765,7 @@ private enum StudioJSON {
                 "id": .string(segment.id.uuidString),
                 "sourceStart": .number(segment.sourceStart),
                 "sourceEnd": .number(segment.sourceEnd),
+                "rate": .number(segment.rate),
                 "duration": .number(segment.duration),
             ])
         }
@@ -829,6 +859,7 @@ private enum StudioJSON {
                 "mixedMuted": .bool(doc.audio.mixedMuted),
                 "mixedGain": .number(doc.audio.mixedGain),
                 "mono": .bool(doc.audio.mono),
+                "speedMode": .string(doc.audio.speedMode.rawValue),
             ]),
             "availablePresets": .array(StudioExportPreset.builtins.map { .string($0.id) }),
         ])

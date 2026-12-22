@@ -46,7 +46,7 @@ The binary is emitted at `.build/release/opencapture-mcp`.
 - `studio_create_project` — Creates a self-contained Studio `.ocproj` from a movie file or `.ocrec` bundle.
 - `studio_inspect_project` — Read-only `.ocproj` inspection returning source metadata, `segments`, `zoom`, `cursor`, `clicks`, `keys`, `camera`, `background`, `blur`, `audio`, and `availablePresets`.
 - `studio_update_project` — Applies validated partial edits atomically (pass `outputProjectPath` to write a copy, or `overwrite: true` to update `projectPath` in place):
-  - `timelineOp`: `{op: "cut", start, end}` | `{op: "split", at}` | `{op: "trim", segmentId, edge: "start"|"end", to}` | `{op: "resetSegments"}`
+  - `timelineOp`: `{op: "cut", start, end}` | `{op: "split", at}` | `{op: "trim", segmentId, edge: "start"|"end", to}` | `{op: "setRate", segmentId, rate}` (`rate` finite in `0.25...8.0`; auto-remaps zoom keys) | `{op: "resetSegments"}`
   - `zoom`: `{clear: true}` | `{keys: [{time, centerX, centerY, scale, origin?}]}` | `{generateSmartZoom: {...}}`
   - `cursor`: `{mode?: "show"|"hide", scale?, smoothing?, highlight?: null|{color?, radius?, lineWidth?}}`
   - `clicks`: `{enabled?, style?: {color?, diameter?, filled?, animate?}}`
@@ -54,7 +54,7 @@ The binary is emitted at `.build/release/opencapture-mcp`.
   - `camera`: `{shape?: "circle"|"square"|"rectangle", rect?, mirrored?, fullscreen?, visible?}` (requires camera track)
   - `background`: same schema as annotation `background` (`enabled: false` clears; `imagePath` PNG-normalizes into Studio `assets/`)
   - `blur`: `{intensity?, shutterAngle?, maxSamples?}`
-  - `audio`: `{micMuted?, micGain?, systemMuted?, systemGain?, mixedMuted?, mixedGain?, mono?}`
+  - `audio`: `{micMuted?, micGain?, systemMuted?, systemGain?, mixedMuted?, mixedGain?, mono?, speedMode?: "timePitch"|"mute"}` (`timePitch` preserves pitch in `0.5x...4.0x` and mutes outside that range)
 - `studio_render_frame` — Renders one timeline frame through `StudioRenderGraph` to a local image file.
 - `studio_export_video` — Exports a Studio `.ocproj` to MP4 via `StudioRenderer` and returns probed `width`, `height`, `durationSeconds`, and `byteCount` (matching the actual written MP4, including background padding/aspect for `source-size`).
 
@@ -64,7 +64,6 @@ The binary is emitted at `.build/release/opencapture-mcp`.
 - `open_in_app` (`--allow-open-app`)
 
 ### Intentionally Deferred / Not in Engine
-- Speed segments / variable playback rate (`StudioSegment` stores only `id`, `sourceStart`, `sourceEnd`).
 - Stateful cross-call undo/redo stacks.
 
 ## Client Configuration (Least-Privilege Example)

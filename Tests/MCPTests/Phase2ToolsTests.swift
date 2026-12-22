@@ -525,4 +525,108 @@ import UniformTypeIdentifiers
         let studioCorner = try #require(SyntheticCaptureImage.pixel(studioFrame, pointX: 2, pointY: 2))
         #expect(studioCorner.blue > 200 && studioCorner.red < 40)
     }
+
+    @Test func studioSetRateRemapsZoomValidatesBoundsAndExportsExpectedDuration() async throws {
+        let workspace = try TempWorkspace(prefix: "mcp-studio-rate")
+        defer { workspace.cleanup() }
+        let policy = PathPolicy(config: MCPConfig(allowedWriteDirs: [workspace.directory]))
+        let movieURL = workspace.fileURL(named: "rate-src.mp4")
+        let projURL = workspace.fileURL(named: "rate.ocproj")
+        let frameURL = workspace.fileURL(named: "rate-frame.png")
+        let mp4URL = workspace.fileURL(named: "rate-out.mp4")
+        // 30 frames @ 30fps = 1.0s movie.
+        try await Self.makeShortMP4(url: movieURL, width: 160, height: 120, frames: 30)
+
+        try await EncoderGate.run {
+            let created = try Self.decodeJSON(
+                try await StudioCreateProjectTool(policy: policy).call(arguments: [
+                    "sourcePath": .string(movieURL.path),
+                    "outputProjectPath": .string(projURL.path),
+                ]))
+            #expect(abs((created["frameRate"]?.doubleValue ?? 0) - 30.0) < 0.1)
+
+            // Seed a zoom key at 0.5s before speeding up 2x.
+            _ = try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                "projectPath": .string(projURL.path),
+                "overwrite": .bool(true),
+                "zoom": .object([
+                    "keys": .array([
+                        .object([
+                            "time": .number(0.5),
+                            "centerX": .number(0.5),
+                            "centerY": .number(0.5),
+                            "scale": .number(1.5),
+                        ])
+                    ])
+                ]),
+            ])
+            let inspectedBefore = try Self.decodeJSON(
+                try await StudioInspectProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path)
+                ]))
+            let segID = try #require(
+                inspectedBefore["segments"]?.arrayValue?.first?.objectValue?["id"]?.stringValue)
+
+            // Invalid rates must fail with JSON-RPC -32602.
+            for badRate in [0.0, -1.0, 0.1, 10.0] {
+                await Self.expectInvalidParams {
+                    _ = try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                        "projectPath": .string(projURL.path),
+                        "overwrite": .bool(true),
+                        "timelineOp": .object([
+                            "op": .string("setRate"),
+                            "segmentId": .string(segID),
+                            "rate": .number(badRate),
+                        ]),
+                    ])
+                }
+            }
+            await Self.expectInvalidParams {
+                _ = try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "audio": .object(["speedMode": .string("bogus")]),
+                ])
+            }
+
+            // Apply 2x speed and verify inspect, zoom remap, render frame, and export duration.
+            let updated = try Self.decodeJSON(
+                try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "timelineOp": .object([
+                        "op": .string("setRate"),
+                        "segmentId": .string(segID),
+                        "rate": .number(2.0),
+                    ]),
+                    "audio": .object(["speedMode": .string("timePitch")]),
+                ]))
+            let segAfter = try #require(updated["segments"]?.arrayValue?.first?.objectValue)
+            #expect(segAfter["rate"]?.doubleValue == 2.0)
+            #expect(updated["audio"]?.objectValue?["speedMode"]?.stringValue == "timePitch")
+            let expectedDuration = try #require(updated["timelineDurationSeconds"]?.doubleValue)
+            #expect(abs(expectedDuration - 0.5) < 0.05)
+            let zoomTime = try #require(
+                updated["zoom"]?.objectValue?["keys"]?.arrayValue?.first?.objectValue?["time"]?.doubleValue)
+            #expect(abs(zoomTime - 0.25) < 0.01)
+
+            let renderResult = try await StudioRenderFrameTool(policy: policy).call(arguments: [
+                "projectPath": .string(projURL.path),
+                "timelineSeconds": .number(0.25),
+                "outputPath": .string(frameURL.path),
+            ])
+            #expect(!renderResult.isError)
+            #expect(FileManager.default.fileExists(atPath: frameURL.path))
+
+            let exportJSON = try Self.decodeJSON(
+                try await StudioExportVideoTool(policy: policy, logger: MCPLogger(handle: nil)).call(
+                    arguments: [
+                        "projectPath": .string(projURL.path),
+                        "outputPath": .string(mp4URL.path),
+                        "presetId": .string("source-size"),
+                    ]))
+            let exportedDuration = try #require(exportJSON["durationSeconds"]?.doubleValue)
+            #expect(abs(exportedDuration - expectedDuration) <= (1.0 / 30.0) + 0.02)
+        }
+    }
 }
