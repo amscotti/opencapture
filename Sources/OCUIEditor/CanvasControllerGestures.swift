@@ -127,12 +127,15 @@ extension CanvasController {
         case .lineEnd:
             model.moveLineEndpoint(id: id, end: true, to: point)
         default:
-            guard let geometryRect = CanvasHitTesting.geometryRect(for: object) else {
+            guard let baseRect = dragStartBounds ?? CanvasHitTesting.geometryRect(for: object) else {
                 return
             }
+            let aspectRatio = CanvasHitTesting.resizeAspectRatio(
+                for: object, startingRect: baseRect, shiftHeld: shiftHeld)
             model.setObjectRect(
                 id: id,
-                rect: CanvasHitTesting.resize(rect: geometryRect, handle: handle, to: point, square: shiftHeld))
+                rect: CanvasHitTesting.resize(
+                    rect: baseRect, handle: handle, to: point, aspectRatio: aspectRatio))
         }
     }
 

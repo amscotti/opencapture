@@ -150,6 +150,23 @@ public enum CanvasHitTesting {
         return (deltaX * deltaX + deltaY * deltaY).squareRoot()
     }
 
+    /// Returns the aspect ratio (width / height) to preserve during a
+    /// handle drag. Locked image overlays preserve their starting aspect
+    /// ratio on all handles; unlocked images and other rect objects only
+    /// constrain to 1:1 square when Shift is held.
+    public static func resizeAspectRatio(
+        for object: AnnotationObject, startingRect: CGRect, shiftHeld: Bool
+    ) -> Double? {
+        if case .image(_, let payload) = object, payload.lockAspectRatio {
+            let standard = startingRect.standardized
+            guard standard.width > 0, standard.height > 0 else {
+                return nil
+            }
+            return Double(standard.width / standard.height)
+        }
+        return shiftHeld ? 1.0 : nil
+    }
+
     /// Resizes `rect` by dragging `handle` to `pointer`. The opposite
     /// edge stays fixed; ⇧ squares the result.
     public static func resize(

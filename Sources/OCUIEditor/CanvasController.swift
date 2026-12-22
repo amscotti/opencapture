@@ -115,6 +115,7 @@ final class CanvasController {
             let handles = CanvasHitTesting.handles(for: object)
             if let handle = CanvasHitTesting.hitHandle(at: point, handles: handles, slop: slop) {
                 pressTarget = .handle(id, handle)
+                dragStartBounds = CanvasHitTesting.geometryRect(for: object)
                 model.gestureActive = true
                 return
             }
