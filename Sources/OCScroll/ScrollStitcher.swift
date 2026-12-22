@@ -70,11 +70,16 @@ public struct ScrollStitcher: Sendable {
         if FrameComparator.areSameFrame(previous, frame) {
             throw OCError(code: .scrollNoProgress, details: ["reason": "identicalFrame"])
         }
-        guard
-            let match = ScrollOverlap.match(
-                previous: previous, next: frame, axis: axis, limits: limits,
-                expectedShiftPixels: expectedShiftPixels)
-        else {
+        let match: OverlapMatch
+        switch ScrollOverlap.matchOutcome(
+            previous: previous, next: frame, axis: axis, limits: limits,
+            expectedShiftPixels: expectedShiftPixels)
+        {
+        case .matched(let found):
+            match = found
+        case .subThreshold:
+            throw OCError(code: .scrollNoProgress, details: ["reason": "subThresholdShift"])
+        case .none:
             throw OCError(code: .scrollNoOverlap, details: ["reason": "noCandidate"])
         }
         guard match.halfAgreement >= limits.minSeamHalfAgreement else {

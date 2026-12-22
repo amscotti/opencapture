@@ -148,6 +148,10 @@ public enum RecordingFinalizer {
                 try manager.removeItem(atPath: temp.path)
             }
             try manager.copyItem(at: staged, to: temp)
+            // Keep staged/in-progress.json intact for crash recovery until
+            // cleanup removes staging, but strip it from the finalized copy.
+            try? manager.removeItem(
+                at: temp.appendingPathComponent(SourceBundleLayout.inProgressMarker))
             try manager.moveItem(at: temp, to: destination)
         } catch let ocError as OCError {
             try? manager.removeItem(at: temp)

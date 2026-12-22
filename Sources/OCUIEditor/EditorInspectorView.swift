@@ -82,8 +82,8 @@ public struct EditorInspectorView: View {
                                 blue: stored.blue, opacity: stored.alpha)
                         )
                         .frame(
-                            width: OCDesignTokens.Geometry.hitTarget,
-                            height: OCDesignTokens.Geometry.hitTarget)
+                            width: 30,
+                            height: 24)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
@@ -193,15 +193,17 @@ public struct EditorInspectorView: View {
         range: ClosedRange<Double>,
         valueText: String
     ) -> some View {
-        VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingXS) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(title)
+                    .font(OCDesignTokens.Font.caption)
                 Spacer()
                 Text(valueText)
                     .font(OCDesignTokens.Font.readout)
                     .foregroundStyle(.secondary)
             }
             Slider(value: value, in: range, onEditingChanged: { model.gestureActive = $0 })
+                .controlSize(.small)
                 .labelsHidden()
                 .accessibilityLabel(title)
         }

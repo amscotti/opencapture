@@ -23,18 +23,23 @@ private struct GridBest {
 /// small depth window. Selection runs on a strided grid for speed;
 /// `verifyFine` re-checks the winner exactly.
 extension OverlapSearch {
-    func verify(overlap: Int, sticky: Int) -> VerifiedCandidate? {
-        verifyGrid(overlap: overlap, sticky: sticky, radius: 2, driftStep: 2, rowStride: 2)
+    func verify(overlap: Int, sticky: Int, minNewContent: Int? = nil) -> VerifiedCandidate? {
+        verifyGrid(
+            overlap: overlap, sticky: sticky, radius: 2, driftStep: 2, rowStride: 2,
+            minNewContent: minNewContent)
     }
 
-    func verifyFine(overlap: Int, sticky: Int) -> VerifiedCandidate? {
-        verifyGrid(overlap: overlap, sticky: sticky, radius: 1, driftStep: 1, rowStride: 1)
+    func verifyFine(overlap: Int, sticky: Int, minNewContent: Int? = nil) -> VerifiedCandidate? {
+        verifyGrid(
+            overlap: overlap, sticky: sticky, radius: 1, driftStep: 1, rowStride: 1,
+            minNewContent: minNewContent)
     }
 
-    private func verifyGrid(overlap: Int, sticky: Int, radius: Int, driftStep: Int, rowStride: Int)
-        -> VerifiedCandidate?
-    {
-        let maxOverlap = length - sticky - limits.minNewContentPixels
+    private func verifyGrid(
+        overlap: Int, sticky: Int, radius: Int, driftStep: Int, rowStride: Int,
+        minNewContent: Int? = nil
+    ) -> VerifiedCandidate? {
+        let maxOverlap = length - sticky - (minNewContent ?? limits.minNewContentPixels)
         let columnStride = max(1, (axis == .vertical ? prevPlane.width : prevPlane.height) / 240)
         var best: GridBest?
         let lower = max(limits.minOverlapPixels, overlap - radius)

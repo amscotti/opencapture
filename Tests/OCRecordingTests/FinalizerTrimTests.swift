@@ -344,4 +344,26 @@ final class ProgressBox: @unchecked Sendable {
             #expect(try Data(contentsOf: source) == before)
         }
     }
+
+    @Test func commitBundleStripsInProgressMarkerFromDestination() async throws {
+        let root = try tempDir(named: "oc-commit-bundle")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let staged = root.appendingPathComponent("take.staging", isDirectory: true)
+        let destination = root.appendingPathComponent("take.ocrec", isDirectory: true)
+        try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: true)
+        try Data("{\"startedAt\":\"2026-12-22T00:00:00Z\"}".utf8).write(
+            to: staged.appendingPathComponent(SourceBundleLayout.inProgressMarker))
+        try Data("{\"version\":1}".utf8).write(
+            to: staged.appendingPathComponent(SourceBundleLayout.manifestFilename))
+        try await RecordingFinalizer.commitBundle(staged: staged, destination: destination)
+        #expect(
+            FileManager.default.fileExists(
+                atPath: staged.appendingPathComponent(SourceBundleLayout.inProgressMarker).path))
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: destination.appendingPathComponent(SourceBundleLayout.inProgressMarker).path))
+        #expect(
+            FileManager.default.fileExists(
+                atPath: destination.appendingPathComponent(SourceBundleLayout.manifestFilename).path))
+    }
 }

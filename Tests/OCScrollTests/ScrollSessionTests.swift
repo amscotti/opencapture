@@ -189,4 +189,19 @@ final class ProgressTap: @unchecked Sendable {
             Issue.record("expected CancellationError, got \(error)")
         }
     }
+
+    @Test func automaticRunStopsCleanlyOnSubThresholdTail() async throws {
+        let page = try #require(ScrollFixtures.texturedPage(width: Self.width, height: 358))
+        let served = try [0, 150, 158].map { offset in
+            try #require(
+                ScrollFixtures.frame(of: page, offset: offset, length: Self.frameLength, axis: .vertical))
+        }
+        let session = ScrollSession(
+            configuration: ScrollSession.Configuration(
+                axis: .vertical, limits: Self.fastLimits(), stepPixels: 150),
+            frameSource: FakeFrameSource(frames: served))
+        let result = try await session.runAutomatic(driver: FakeScrollDriver(), at: .zero)
+        #expect(result.frameCount == 2)
+        #expect(result.image.height == 350)
+    }
 }

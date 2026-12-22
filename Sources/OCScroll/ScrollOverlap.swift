@@ -37,6 +37,12 @@ public struct OverlapMatch: Sendable, Equatable {
 /// edge (a frozen header repeated in every frame) is an
 /// extraordinary claim: it wins only when the plain search fails and
 /// the sticky verification beats the best plain verification.
+enum ScrollMatchOutcome: Sendable {
+    case matched(OverlapMatch)
+    case subThreshold
+    case none
+}
+
 public enum ScrollOverlap {
     /// Finds the overlap of `next` over `previous`, or nil when no
     /// candidate passes the limits. Frames must share dimensions.
@@ -44,22 +50,35 @@ public enum ScrollOverlap {
         previous: CGImage, next: CGImage, axis: ScrollAxis, limits: ScrollLimits,
         expectedShiftPixels: Int? = nil
     ) -> OverlapMatch? {
+        if case .matched(let match) = matchOutcome(
+            previous: previous, next: next, axis: axis, limits: limits,
+            expectedShiftPixels: expectedShiftPixels)
+        {
+            return match
+        }
+        return nil
+    }
+
+    static func matchOutcome(
+        previous: CGImage, next: CGImage, axis: ScrollAxis, limits: ScrollLimits,
+        expectedShiftPixels: Int? = nil
+    ) -> ScrollMatchOutcome {
         guard previous.width == next.width, previous.height == next.height else {
-            return nil
+            return .none
         }
         guard let prevPlane = LuminancePlane.make(from: previous),
             let nextPlane = LuminancePlane.make(from: next)
         else {
-            return nil
+            return .none
         }
         let length = axis == .vertical ? previous.height : previous.width
         guard length - limits.minNewContentPixels >= limits.minOverlapPixels else {
-            return nil
+            return .none
         }
         let search = OverlapSearch(
             prevPlane: prevPlane, nextPlane: nextPlane, axis: axis,
             limits: limits, expectedShiftPixels: expectedShiftPixels, length: length)
-        return search.winner()
+        return search.outcome()
     }
 }
 
@@ -101,18 +120,53 @@ struct OverlapSearch {
         self.nextSignal = Self.signal(of: nextPlane, axis: axis)
     }
 
-    func winner() -> OverlapMatch? {
+    func outcome() -> ScrollMatchOutcome {
         let plain = verifyPass(sticky: 0)
-        // A selected plain winner whose fine check fails falls through
-        // to the sticky search; only a finalized match returns early.
-        if let winner = select(candidates: plain, sticky: 0), let fine = finalize(winner) {
-            return fine
+        // Check genuine tiny plain shifts (0 < shift < minNewContentPixels)
+        // so a sub-threshold end-of-page scroll cannot lose to a weaker
+        // plain or sticky match that duplicates trailing rows.
+        let subThreshold = bestSubThresholdPlain()
+        let selectedPlain = select(candidates: plain, sticky: 0)
+        if let winner = selectedPlain,
+            subThreshold.map({ winner.agreement >= $0.agreement + limits.stickyWinMargin }) ?? true,
+            let fine = finalize(winner)
+        {
+            return .matched(fine)
         }
-        let plainBest = plain.map { $0.agreement }.max() ?? 0
-        guard let sticky = selectSticky(plainBest: plainBest) else {
+        let plainBest = max(plain.map { $0.agreement }.max() ?? 0, subThreshold?.agreement ?? 0)
+        if let sticky = selectSticky(plainBest: plainBest), let fine = finalize(sticky) {
+            return .matched(fine)
+        }
+        return subThreshold != nil ? .subThreshold : .none
+    }
+
+    private func bestSubThresholdPlain() -> VerifiedCandidate? {
+        guard limits.minNewContentPixels > 1 else {
             return nil
         }
-        return finalize(sticky)
+        let lower = max(limits.minOverlapPixels, length - limits.minNewContentPixels + 1)
+        let upper = length - 1
+        guard lower <= upper else {
+            return nil
+        }
+        let ceiling = (1 - limits.minAgreement) * 255
+        var bestCoarse: CoarseScore?
+        for overlap in lower...upper {
+            let score = signatureScore(
+                prevSignal: prevSignal, nextSignal: nextSignal,
+                overlap: overlap, sticky: 0, ceiling: ceiling)
+            if score <= ceiling, score < (bestCoarse?.score ?? Double.infinity) {
+                bestCoarse = CoarseScore(overlap: overlap, score: score)
+            }
+        }
+        guard let candidate = bestCoarse,
+            let verified = verify(overlap: candidate.overlap, sticky: 0, minNewContent: 1),
+            verified.agreement >= limits.minAgreement,
+            hasTexture(overlap: verified.overlap)
+        else {
+            return nil
+        }
+        return verified
     }
 
     // MARK: - Selection

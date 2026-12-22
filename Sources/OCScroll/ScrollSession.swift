@@ -97,11 +97,20 @@ public actor ScrollSession {
                 }
                 continue
             }
-            stillSteps = 0
             lastGrabbed = advanced
-            let advancedProgress = try stitcher.append(
-                advanced, expectedShiftPixels: configuration.stepPixels)
-            onProgress?(advancedProgress)
+            do {
+                let advancedProgress = try stitcher.append(
+                    advanced, expectedShiftPixels: configuration.stepPixels)
+                stillSteps = 0
+                onProgress?(advancedProgress)
+            } catch let error as OCError
+                where error.code == .scrollNoProgress && error.details["reason"] == "subThresholdShift"
+            {
+                stillSteps += 1
+                if stillSteps >= configuration.endOfContentSteps {
+                    return try finish()
+                }
+            }
         }
     }
 

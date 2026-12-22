@@ -44,7 +44,14 @@ final class BackgroundLayerCache: @unchecked Sendable {
 
     func layer(contentWidth: Int, contentHeight: Int, style: BackgroundStyle) -> Entry? {
         let key = Key(width: contentWidth, height: contentHeight, style: style)
-        if let hit = lock.withLock({ entries.first { $0.key == key } }) {
+        if let hit = lock.withLock({ () -> Entry? in
+            guard let index = entries.firstIndex(where: { $0.key == key }) else {
+                return nil
+            }
+            let entry = entries.remove(at: index)
+            entries.append(entry)
+            return entry
+        }) {
             return hit
         }
         guard let built = Self.build(key: key) else {
