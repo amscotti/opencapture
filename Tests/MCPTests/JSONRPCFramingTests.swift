@@ -77,4 +77,25 @@ import Testing
             #expect(decoded.error == nil)
         }
     }
+
+    @Test func interactivePipeRespondsBeforeEOF() async throws {
+        let server = MCPServer(tools: [], logger: MCPLogger(handle: nil))
+        let inPipe = Pipe()
+        let outPipe = Pipe()
+        let loopTask = Task {
+            await server.run(input: inPipe.fileHandleForReading, output: outPipe.fileHandleForWriting)
+        }
+
+        // Write one small request WITHOUT closing stdin.
+        let request = #"{"jsonrpc":"2.0","id":99,"method":"ping"}"# + "\n"
+        try inPipe.fileHandleForWriting.write(contentsOf: Data(request.utf8))
+        let lineData = outPipe.fileHandleForReading.availableData
+        let decoded = try JSONDecoder().decode(JSONRPCResponse.self, from: lineData)
+        #expect(decoded.id == .integer(99))
+        #expect(decoded.error == nil)
+
+        try inPipe.fileHandleForWriting.close()
+        await loopTask.value
+        try outPipe.fileHandleForWriting.close()
+    }
 }

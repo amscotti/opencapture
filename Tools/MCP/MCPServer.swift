@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import OCCore
 
@@ -156,12 +157,23 @@ public final class MCPServer: @unchecked Sendable {
     /// Runs the blocking line-buffered stdio loop until EOF.
     public func run(input: FileHandle = .standardInput, output: FileHandle = .standardOutput) async {
         var buffer = Data()
+        var scratch = [UInt8](repeating: 0, count: 65_536)
+        let fd = input.fileDescriptor
         while true {
             let chunk: Data
-            do {
-                chunk = try input.read(upToCount: 65_536) ?? Data()
-            } catch {
-                break
+            let count = scratch.withUnsafeMutableBytes { raw in
+                var result = -1
+                while true {
+                    result = Darwin.read(fd, raw.baseAddress, raw.count)
+                    if result < 0 && errno == EINTR { continue }
+                    break
+                }
+                return result
+            }
+            if count <= 0 {
+                chunk = Data()
+            } else {
+                chunk = Data(bytes: scratch, count: count)
             }
             if chunk.isEmpty {
                 if !buffer.isEmpty {
@@ -326,10 +338,14 @@ public enum MCPToolRegistry {
     ) -> [any MCPToolHandler] {
         var tools: [any MCPToolHandler] = [
             OCRTool(policy: policy),
+            ProjectInspectTool(policy: policy),
             AnnotateImageTool(policy: policy),
             ExportImageTool(policy: policy),
             StitchScrollFramesTool(policy: policy),
+            StudioListPresetsTool(),
             StudioCreateProjectTool(policy: policy),
+            StudioInspectProjectTool(policy: policy),
+            StudioUpdateProjectTool(policy: policy),
             StudioRenderFrameTool(policy: policy),
             StudioExportVideoTool(policy: policy, logger: logger),
         ]

@@ -2,11 +2,53 @@ import AVFoundation
 import CoreGraphics
 import CoreMedia
 import Foundation
+import OCBackground
 import OCCore
 import OCExport
 import OCRecording
 import OCSettings
 import OCStudio
+
+public struct StudioListPresetsTool: MCPToolHandler {
+    public init() {}
+
+    public var definition: MCPToolDefinition {
+        MCPToolDefinition(
+            name: "studio_list_presets",
+            description: "Lists built-in Studio export presets and BackgroundLibrary design IDs.",
+            inputSchema: .object([
+                "type": .string("object"),
+                "properties": .object([:]),
+            ]))
+    }
+
+    public func call(arguments: [String: JSONRPCValue]) async throws -> MCPToolResult {
+        _ = arguments
+        let exportPresets: [JSONRPCValue] = StudioExportPreset.builtins.map { preset in
+            .object([
+                "id": .string(preset.id),
+                "displayName": .string(preset.displayName),
+                "width": .integer(Int64(preset.width)),
+                "height": .integer(Int64(preset.height)),
+                "codec": .string(preset.codec.rawValue),
+                "frameRate": .integer(Int64(preset.frameRate.rawValue)),
+                "includeAudio": .bool(preset.includeAudio),
+            ])
+        }
+        let designs: [JSONRPCValue] = BackgroundLibrary.allDesigns.map { design in
+            .object([
+                "id": .string(design.id),
+                "name": .string(design.name),
+                "category": .string(design.category.rawValue),
+            ])
+        }
+        return .json(
+            .object([
+                "exportPresets": .array(exportPresets),
+                "backgroundDesigns": .array(designs),
+            ]))
+    }
+}
 
 public struct StudioCreateProjectTool: MCPToolHandler {
     private let policy: PathPolicy
@@ -63,6 +105,109 @@ public struct StudioCreateProjectTool: MCPToolHandler {
     }
 }
 
+public struct StudioInspectProjectTool: MCPToolHandler {
+    private let policy: PathPolicy
+
+    public init(policy: PathPolicy) {
+        self.policy = policy
+    }
+
+    public var definition: MCPToolDefinition {
+        MCPToolDefinition(
+            name: "studio_inspect_project",
+            description:
+                "Opens a Studio .ocproj read-only and returns source metadata, segments, zoom keys, cursor/click/key/camera/background/blur/audio decisions, and available export presets.",
+            inputSchema: .object([
+                "type": .string("object"),
+                "required": .array([.string("projectPath")]),
+                "properties": .object([
+                    "projectPath": .object(["type": .string("string")])
+                ]),
+            ]))
+    }
+
+    public func call(arguments: [String: JSONRPCValue]) async throws -> MCPToolResult {
+        let projectRaw = try MCPArgumentHelpers.requireString(arguments, "projectPath")
+        let projectURL = try policy.validateReadURL(
+            projectRaw, parameter: "projectPath", allowedExtensions: [PathPolicy.projectExtension])
+        let loaded = try StudioStore.open(packageURL: projectURL)
+        return .json(StudioJSON.projectSummary(loaded))
+    }
+}
+
+public struct StudioUpdateProjectTool: MCPToolHandler {
+    private let policy: PathPolicy
+
+    public init(policy: PathPolicy) {
+        self.policy = policy
+    }
+
+    public var definition: MCPToolDefinition {
+        MCPToolDefinition(
+            name: "studio_update_project",
+            description:
+                "Applies validated partial edits to a Studio .ocproj (timelineOp cut/split/trim/resetSegments, zoom keys/clear/generateSmartZoom, cursor, clicks, keys, camera, background, blur, audio) and saves atomically. Pass outputProjectPath to copy or overwrite: true to update in place.",
+            inputSchema: .object([
+                "type": .string("object"),
+                "required": .array([.string("projectPath")]),
+                "properties": .object([
+                    "projectPath": .object(["type": .string("string")]),
+                    "outputProjectPath": .object(["type": .string("string")]),
+                    "overwrite": .object(["type": .string("boolean")]),
+                    "timelineOp": .object(["type": .string("object")]),
+                    "zoom": .object(["type": .string("object")]),
+                    "cursor": .object(["type": .string("object")]),
+                    "clicks": .object(["type": .string("object")]),
+                    "keys": .object(["type": .string("object")]),
+                    "camera": .object(["type": .string("object")]),
+                    "background": .object(["type": .string("object")]),
+                    "blur": .object(["type": .string("object")]),
+                    "audio": .object(["type": .string("object")]),
+                ]),
+            ]))
+    }
+
+    public func call(arguments: [String: JSONRPCValue]) async throws -> MCPToolResult {
+        let projectRaw = try MCPArgumentHelpers.requireString(arguments, "projectPath")
+        let outputRaw = try MCPArgumentHelpers.optionalString(arguments, "outputProjectPath")
+        let overwrite = try MCPArgumentHelpers.optionalBool(arguments, "overwrite")
+        let sourceURL = try policy.validateReadURL(
+            projectRaw, parameter: "projectPath", allowedExtensions: [PathPolicy.projectExtension])
+        let destinationURL: URL
+        let inPlace: Bool
+        if let outputRaw {
+            destinationURL = try policy.validateWriteURL(
+                outputRaw, parameter: "outputProjectPath", allowedExtensions: [PathPolicy.projectExtension],
+                overwrite: overwrite)
+            inPlace = destinationURL.path == sourceURL.path
+        } else {
+            destinationURL = try policy.validateWriteURL(
+                projectRaw, parameter: "projectPath", allowedExtensions: [PathPolicy.projectExtension],
+                overwrite: overwrite)
+            inPlace = true
+        }
+
+        let loaded = try StudioStore.open(packageURL: sourceURL)
+        let journal = try loaded.loadJournal()
+        var document = loaded.document
+
+        try StudioPatchApplier.apply(arguments: arguments, to: &document, journal: journal)
+
+        if !inPlace {
+            let fileManager = FileManager.default
+            if overwrite, fileManager.fileExists(atPath: destinationURL.path) {
+                try fileManager.removeItem(at: destinationURL)
+            }
+            try fileManager.createDirectory(
+                at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fileManager.copyItem(at: sourceURL, to: destinationURL)
+        }
+        let saved = try StudioStore.save(
+            document: document, packageURL: destinationURL, appVersion: MCPServer.serverVersion)
+        return .json(StudioJSON.projectSummary(saved))
+    }
+}
+
 public struct StudioRenderFrameTool: MCPToolHandler {
     private let policy: PathPolicy
 
@@ -74,7 +219,7 @@ public struct StudioRenderFrameTool: MCPToolHandler {
         MCPToolDefinition(
             name: "studio_render_frame",
             description:
-                "Renders one timeline frame from a Studio .ocproj through StudioRenderGraph and writes it to a local image file.",
+                "Renders one timeline frame from a Studio .ocproj through StudioRenderGraph to a local image file.",
             inputSchema: .object([
                 "type": .string("object"),
                 "required": .array([.string("projectPath"), .string("timelineSeconds"), .string("outputPath")]),
@@ -248,5 +393,414 @@ public struct StudioExportVideoTool: MCPToolHandler {
                 "width": .integer(Int64(canvas.0)),
                 "height": .integer(Int64(canvas.1)),
             ]))
+    }
+}
+
+private enum StudioPatchApplier {
+    static func apply(
+        arguments: [String: JSONRPCValue], to document: inout StudioProjectDocument, journal: EventJournal
+    ) throws {
+        if let rawTimeline = arguments["timelineOp"] {
+            try applyTimelineOp(rawTimeline, to: &document)
+        }
+        if let rawZoom = arguments["zoom"] {
+            try applyZoom(rawZoom, to: &document, journal: journal)
+        }
+        if let rawCursor = arguments["cursor"] {
+            try applyCursor(rawCursor, to: &document)
+        }
+        if let rawClicks = arguments["clicks"] {
+            try applyClicks(rawClicks, to: &document)
+        }
+        if let rawKeys = arguments["keys"] {
+            try applyKeys(rawKeys, to: &document)
+        }
+        if let rawCamera = arguments["camera"] {
+            try applyCamera(rawCamera, to: &document)
+        }
+        if let rawBackground = arguments["background"] {
+            guard let bgDict = rawBackground.objectValue else {
+                throw MCPProtocolError.invalidParams("background must be an object")
+            }
+            document.background.style = try StyleJSONParser.parseBackgroundStyle(bgDict)
+        }
+        if let rawBlur = arguments["blur"] {
+            try applyBlur(rawBlur, to: &document)
+        }
+        if let rawAudio = arguments["audio"] {
+            try applyAudio(rawAudio, to: &document)
+        }
+    }
+
+    private static func applyTimelineOp(_ raw: JSONRPCValue, to document: inout StudioProjectDocument) throws {
+        guard let dict = raw.objectValue, let op = dict["op"]?.stringValue else {
+            throw MCPProtocolError.invalidParams("timelineOp must be an object with string field 'op'")
+        }
+        let maxDuration = max(document.source.duration, 0)
+        switch op {
+        case "cut":
+            guard
+                let start = dict["start"]?.doubleValue, start.isFinite, start >= 0,
+                let end = dict["end"]?.doubleValue, end.isFinite, end > start
+            else {
+                throw MCPProtocolError.invalidParams("timelineOp cut requires finite 0 <= start < end")
+            }
+            let updated = StudioTimeMap.cut(document.segments, range: start..<end)
+            guard !updated.isEmpty else {
+                throw MCPProtocolError.invalidParams("cut would leave an empty timeline")
+            }
+            document.segments = updated
+        case "split":
+            guard let at = dict["at"]?.doubleValue, at.isFinite, at >= 0 else {
+                throw MCPProtocolError.invalidParams("timelineOp split requires finite 'at' >= 0")
+            }
+            guard let updated = StudioTimeMap.split(document.segments, at: at) else {
+                throw MCPProtocolError.invalidParams("split time \(at) is outside all kept segments")
+            }
+            document.segments = updated
+        case "trim":
+            guard
+                let idString = dict["segmentId"]?.stringValue,
+                let id = UUID(uuidString: idString),
+                let edgeRaw = dict["edge"]?.stringValue,
+                let to = dict["to"]?.doubleValue, to.isFinite, to >= 0
+            else {
+                throw MCPProtocolError.invalidParams(
+                    "timelineOp trim requires UUID segmentId, edge ('start'|'end'), and finite 'to' >= 0")
+            }
+            let edge: StudioTimeMap.TrimEdge
+            switch edgeRaw {
+            case "start": edge = .start
+            case "end": edge = .end
+            default: throw MCPProtocolError.invalidParams("timelineOp trim edge must be 'start' or 'end'")
+            }
+            guard
+                let updated = StudioTimeMap.trim(
+                    document.segments, id: id, edge: edge, to: to, minDuration: 0.05, maxDuration: maxDuration)
+            else {
+                throw MCPProtocolError.invalidParams("Unknown segmentId: \(idString)")
+            }
+            document.segments = updated
+        case "resetSegments":
+            document.segments = [StudioSegment(sourceStart: 0, sourceEnd: maxDuration)]
+        default:
+            throw MCPProtocolError.invalidParams("Unsupported timelineOp: \(op)")
+        }
+    }
+
+    private static func applyZoom(
+        _ raw: JSONRPCValue, to document: inout StudioProjectDocument, journal: EventJournal
+    ) throws {
+        guard let dict = raw.objectValue else {
+            throw MCPProtocolError.invalidParams("zoom must be an object")
+        }
+        if dict["clear"]?.boolValue == true {
+            document.zoom = StudioZoomTrack(keys: [])
+            return
+        }
+        if let rawKeys = dict["keys"] {
+            guard let keyArray = rawKeys.arrayValue else {
+                throw MCPProtocolError.invalidParams("zoom.keys must be an array")
+            }
+            var parsedKeys: [StudioZoomKey] = []
+            for item in keyArray {
+                guard
+                    let k = item.objectValue,
+                    let time = k["time"]?.doubleValue, time.isFinite, time >= 0,
+                    let centerX = k["centerX"]?.doubleValue, (0...1).contains(centerX),
+                    let centerY = k["centerY"]?.doubleValue, (0...1).contains(centerY),
+                    let scale = k["scale"]?.doubleValue, scale.isFinite, scale >= 1
+                else {
+                    throw MCPProtocolError.invalidParams(
+                        "Each zoom key requires time>=0, centerX/centerY in 0...1, scale>=1")
+                }
+                let originRaw = k["origin"]?.stringValue ?? "manual"
+                guard let origin = ZoomKeyOrigin(rawValue: originRaw) else {
+                    throw MCPProtocolError.invalidParams("Invalid zoom key origin: \(originRaw)")
+                }
+                parsedKeys.append(
+                    StudioZoomKey(time: time, centerX: centerX, centerY: centerY, scale: scale, origin: origin))
+            }
+            document.zoom = StudioZoomTrack(keys: parsedKeys.sorted { $0.time < $1.time })
+            return
+        }
+        if let rawSmart = dict["generateSmartZoom"] {
+            let smartDict = rawSmart.objectValue ?? [:]
+            if case .bool(false) = rawSmart { return }
+            let config = SmartZoomConfig(
+                triggerOnClicks: smartDict["triggerOnClicks"]?.boolValue ?? true,
+                triggerOnDwell: smartDict["triggerOnDwell"]?.boolValue ?? true,
+                dwellSeconds: try StyleJSONParser.optionalNonNegative(smartDict, "dwellSeconds", default: 0.8),
+                dwellRadius: try StyleJSONParser.optionalNonNegative(smartDict, "dwellRadius", default: 60),
+                mergeGapSeconds: try StyleJSONParser.optionalNonNegative(smartDict, "mergeGapSeconds", default: 0.6),
+                holdSeconds: try StyleJSONParser.optionalNonNegative(smartDict, "holdSeconds", default: 0.5),
+                easeSeconds: try StyleJSONParser.optionalNonNegative(smartDict, "easeSeconds", default: 0.35),
+                maxScale: max(1, try StyleJSONParser.optionalNonNegative(smartDict, "maxScale", default: 2.5)),
+                clickScale: max(1, try StyleJSONParser.optionalNonNegative(smartDict, "clickScale", default: 2)),
+                dwellScale: max(1, try StyleJSONParser.optionalNonNegative(smartDict, "dwellScale", default: 1.6)))
+            let mapped = SmartZoomGenerator.mapEvents(journal.events, segments: document.segments)
+            let duration = StudioTimeMap.duration(segments: StudioTimeMap.normalized(document.segments))
+            let generated = SmartZoomGenerator.generate(
+                events: mapped, duration: duration,
+                sourceWidth: Double(document.source.width),
+                sourceHeight: Double(document.source.height),
+                config: config)
+            document.zoom = StudioZoomTrack(keys: generated)
+            return
+        }
+        throw MCPProtocolError.invalidParams("zoom requires one of: clear, keys, generateSmartZoom")
+    }
+
+    private static func applyCursor(_ raw: JSONRPCValue, to document: inout StudioProjectDocument) throws {
+        guard let dict = raw.objectValue else {
+            throw MCPProtocolError.invalidParams("cursor must be an object")
+        }
+        if let rawMode = dict["mode"] {
+            guard let name = rawMode.stringValue, let mode = RecordingCursorMode(rawValue: name) else {
+                throw MCPProtocolError.invalidParams("cursor.mode must be 'show' or 'hide'")
+            }
+            document.cursor.mode = mode
+        }
+        if let rawScale = dict["scale"] {
+            guard let scale = rawScale.doubleValue, scale.isFinite, scale > 0 else {
+                throw MCPProtocolError.invalidParams("cursor.scale must be positive")
+            }
+            document.cursor.scale = scale
+        }
+        if dict["smoothing"] != nil {
+            document.cursor.smoothing = try StyleJSONParser.optionalUnit(dict, "smoothing", default: 0)
+        }
+        if let rawHighlight = dict["highlight"] {
+            if case .null = rawHighlight {
+                document.cursor.highlight = nil
+            } else if let h = rawHighlight.objectValue {
+                let color = try StyleJSONParser.parseRGBAColor(h["color"], defaultColor: (0.18, 0.42, 1, 1))
+                let radius = try StyleJSONParser.optionalNonNegative(h, "radius", default: 22)
+                let lineWidth = try StyleJSONParser.optionalNonNegative(h, "lineWidth", default: 3)
+                document.cursor.highlight = CursorHighlight(
+                    red: color.r, green: color.g, blue: color.b, radius: radius, lineWidth: lineWidth)
+            } else {
+                throw MCPProtocolError.invalidParams("cursor.highlight must be an object or null")
+            }
+        }
+    }
+
+    private static func applyClicks(_ raw: JSONRPCValue, to document: inout StudioProjectDocument) throws {
+        guard let dict = raw.objectValue else {
+            throw MCPProtocolError.invalidParams("clicks must be an object")
+        }
+        if let rawEnabled = dict["enabled"] {
+            guard let enabled = rawEnabled.boolValue else {
+                throw MCPProtocolError.invalidParams("clicks.enabled must be a boolean")
+            }
+            document.clicks.enabled = enabled
+        }
+        if let rawStyle = dict["style"] {
+            guard let s = rawStyle.objectValue else {
+                throw MCPProtocolError.invalidParams("clicks.style must be an object")
+            }
+            let color = try StyleJSONParser.parseRGBAColor(s["color"], defaultColor: (0.18, 0.42, 1, 1))
+            let diameter = try StyleJSONParser.optionalNonNegative(s, "diameter", default: 44)
+            let filled = s["filled"]?.boolValue ?? document.clicks.style.filled
+            let animate = s["animate"]?.boolValue ?? document.clicks.style.animate
+            document.clicks.style = ClickVisualizationStyle(
+                red: color.r, green: color.g, blue: color.b, diameter: diameter, filled: filled, animate: animate)
+        }
+    }
+
+    private static func applyKeys(_ raw: JSONRPCValue, to document: inout StudioProjectDocument) throws {
+        guard let dict = raw.objectValue else {
+            throw MCPProtocolError.invalidParams("keys must be an object")
+        }
+        if let rawVisible = dict["visible"] {
+            guard let visible = rawVisible.boolValue else {
+                throw MCPProtocolError.invalidParams("keys.visible must be a boolean")
+            }
+            document.keys.visible = visible
+        }
+        if let rawShortcutsOnly = dict["shortcutsOnly"] {
+            guard let shortcutsOnly = rawShortcutsOnly.boolValue else {
+                throw MCPProtocolError.invalidParams("keys.shortcutsOnly must be a boolean")
+            }
+            document.keys.shortcutsOnly = shortcutsOnly
+        }
+    }
+
+    private static func applyCamera(_ raw: JSONRPCValue, to document: inout StudioProjectDocument) throws {
+        guard document.source.files.camera != nil else {
+            throw MCPProtocolError.invalidParams("Project has no camera track")
+        }
+        guard let dict = raw.objectValue else {
+            throw MCPProtocolError.invalidParams("camera must be an object")
+        }
+        var camera = document.camera ?? CameraEditDecision()
+        if let rawShape = dict["shape"] {
+            guard let name = rawShape.stringValue, let shape = CameraBubbleShape(rawValue: name) else {
+                throw MCPProtocolError.invalidParams("camera.shape must be circle, square, or rectangle")
+            }
+            camera.shape = shape
+        }
+        if let rawRect = dict["rect"] {
+            guard
+                let r = rawRect.objectValue,
+                let x = r["x"]?.doubleValue, (0...1).contains(x),
+                let y = r["y"]?.doubleValue, (0...1).contains(y),
+                let w = r["width"]?.doubleValue, w > 0, w <= 1,
+                let h = r["height"]?.doubleValue, h > 0, h <= 1
+            else {
+                throw MCPProtocolError.invalidParams("camera.rect requires x/y in 0...1 and width/height in (0, 1]")
+            }
+            camera.rect = NormalizedRect(x: x, y: y, width: w, height: h)
+        }
+        if let mirrored = dict["mirrored"]?.boolValue { camera.mirrored = mirrored }
+        if let fullscreen = dict["fullscreen"]?.boolValue { camera.fullscreen = fullscreen }
+        if let visible = dict["visible"]?.boolValue { camera.visible = visible }
+        document.camera = camera
+    }
+
+    private static func applyBlur(_ raw: JSONRPCValue, to document: inout StudioProjectDocument) throws {
+        guard let dict = raw.objectValue else {
+            throw MCPProtocolError.invalidParams("blur must be an object")
+        }
+        let intensity = try StyleJSONParser.optionalUnit(dict, "intensity", default: document.blur.intensity)
+        let shutterAngle = try StyleJSONParser.optionalFinite(dict, "shutterAngle", default: document.blur.shutterAngle)
+        guard (0...720).contains(shutterAngle) else {
+            throw MCPProtocolError.invalidParams("blur.shutterAngle must be in 0...720")
+        }
+        let maxSamples = dict["maxSamples"]?.intValue ?? document.blur.maxSamples
+        guard (1...MotionBlurSettings.maxSamplesBound).contains(maxSamples) else {
+            throw MCPProtocolError.invalidParams("blur.maxSamples must be in 1...\(MotionBlurSettings.maxSamplesBound)")
+        }
+        document.blur = MotionBlurSettings(intensity: intensity, shutterAngle: shutterAngle, maxSamples: maxSamples)
+    }
+
+    private static func applyAudio(_ raw: JSONRPCValue, to document: inout StudioProjectDocument) throws {
+        guard let dict = raw.objectValue else {
+            throw MCPProtocolError.invalidParams("audio must be an object")
+        }
+        if let micMuted = dict["micMuted"]?.boolValue { document.audio.micMuted = micMuted }
+        if dict["micGain"] != nil {
+            document.audio.micGain = try StyleJSONParser.optionalNonNegative(
+                dict, "micGain", default: document.audio.micGain)
+        }
+        if let systemMuted = dict["systemMuted"]?.boolValue { document.audio.systemMuted = systemMuted }
+        if dict["systemGain"] != nil {
+            document.audio.systemGain = try StyleJSONParser.optionalNonNegative(
+                dict, "systemGain", default: document.audio.systemGain)
+        }
+        if let mixedMuted = dict["mixedMuted"]?.boolValue { document.audio.mixedMuted = mixedMuted }
+        if dict["mixedGain"] != nil {
+            document.audio.mixedGain = try StyleJSONParser.optionalNonNegative(
+                dict, "mixedGain", default: document.audio.mixedGain)
+        }
+        if let mono = dict["mono"]?.boolValue { document.audio.mono = mono }
+    }
+}
+
+private enum StudioJSON {
+    static func projectSummary(_ loaded: LoadedStudioProject) -> JSONRPCValue {
+        let doc = loaded.document
+        let segments = StudioTimeMap.normalized(doc.segments)
+        let segJSON: [JSONRPCValue] = segments.map { segment in
+            .object([
+                "id": .string(segment.id.uuidString),
+                "sourceStart": .number(segment.sourceStart),
+                "sourceEnd": .number(segment.sourceEnd),
+                "duration": .number(segment.duration),
+            ])
+        }
+        let zoomKeys: [JSONRPCValue] = doc.zoom.keys.map { key in
+            .object([
+                "id": .string(key.id.uuidString),
+                "time": .number(key.time),
+                "centerX": .number(key.centerX),
+                "centerY": .number(key.centerY),
+                "scale": .number(key.scale),
+                "origin": .string(key.origin.rawValue),
+            ])
+        }
+        var cursorObj: [String: JSONRPCValue] = [
+            "mode": .string(doc.cursor.mode.rawValue),
+            "scale": .number(doc.cursor.scale),
+            "smoothing": .number(doc.cursor.smoothing),
+        ]
+        if let h = doc.cursor.highlight {
+            cursorObj["highlight"] = .object([
+                "color": .object(["r": .number(h.red), "g": .number(h.green), "b": .number(h.blue)]),
+                "radius": .number(h.radius),
+                "lineWidth": .number(h.lineWidth),
+            ])
+        }
+        let cameraJSON: JSONRPCValue
+        if let c = doc.camera {
+            cameraJSON = .object([
+                "shape": .string(c.shape.rawValue),
+                "rect": .object([
+                    "x": .number(c.rect.x), "y": .number(c.rect.y),
+                    "width": .number(c.rect.width), "height": .number(c.rect.height),
+                ]),
+                "mirrored": .bool(c.mirrored),
+                "fullscreen": .bool(c.fullscreen),
+                "visible": .bool(c.visible),
+            ])
+        } else {
+            cameraJSON = .null
+        }
+        return .object([
+            "projectPath": .string(loaded.packageURL.path),
+            "kind": .string(doc.source.kind.rawValue),
+            "version": .integer(Int64(doc.version)),
+            "source": .object([
+                "width": .integer(Int64(doc.source.width)),
+                "height": .integer(Int64(doc.source.height)),
+                "durationSeconds": .number(doc.source.duration),
+                "frameRate": .number(doc.source.frameRate),
+                "hasCamera": .bool(doc.source.files.camera != nil),
+                "hasMic": .bool(!doc.source.files.mic.isEmpty),
+                "hasSystem": .bool(doc.source.files.system != nil),
+                "hasJournal": .bool(doc.source.files.journal != nil),
+            ]),
+            "timelineDurationSeconds": .number(StudioTimeMap.duration(segments: segments)),
+            "segments": .array(segJSON),
+            "zoom": .object([
+                "isIdentity": .bool(doc.zoom.isIdentity),
+                "keys": .array(zoomKeys),
+            ]),
+            "cursor": .object(cursorObj),
+            "clicks": .object([
+                "enabled": .bool(doc.clicks.enabled),
+                "style": .object([
+                    "color": .object([
+                        "r": .number(doc.clicks.style.red),
+                        "g": .number(doc.clicks.style.green),
+                        "b": .number(doc.clicks.style.blue),
+                    ]),
+                    "diameter": .number(doc.clicks.style.diameter),
+                    "filled": .bool(doc.clicks.style.filled),
+                    "animate": .bool(doc.clicks.style.animate),
+                ]),
+            ]),
+            "keys": .object([
+                "visible": .bool(doc.keys.visible),
+                "shortcutsOnly": .bool(doc.keys.shortcutsOnly),
+            ]),
+            "camera": cameraJSON,
+            "background": StyleJSONParser.backgroundStyleToJSON(doc.background.style),
+            "blur": .object([
+                "intensity": .number(doc.blur.intensity),
+                "shutterAngle": .number(doc.blur.shutterAngle),
+                "maxSamples": .integer(Int64(doc.blur.maxSamples)),
+            ]),
+            "audio": .object([
+                "micMuted": .bool(doc.audio.micMuted),
+                "micGain": .number(doc.audio.micGain),
+                "systemMuted": .bool(doc.audio.systemMuted),
+                "systemGain": .number(doc.audio.systemGain),
+                "mixedMuted": .bool(doc.audio.mixedMuted),
+                "mixedGain": .number(doc.audio.mixedGain),
+                "mono": .bool(doc.audio.mono),
+            ]),
+            "availablePresets": .array(StudioExportPreset.builtins.map { .string($0.id) }),
+        ])
     }
 }
