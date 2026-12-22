@@ -118,4 +118,75 @@ import Testing
         #expect(p1.red > 200 && p1.green < 40)
         #expect(p2.green > 200 && p2.red < 40)
     }
+
+    @Test func commitStagedWriteRollsBackAssetsWhenManifestSwapFails() throws {
+        let directory = try makeTemporaryTestDirectory()
+        defer { removeTemporaryTestDirectory(directory) }
+        let package = directory.appendingPathComponent("rollback.ocproj", isDirectory: true)
+        var document = try Self.makeMinimalProject(at: package)
+        let red = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 1, green: 0, blue: 0))
+        let redPNG = try GuardedImageLoader.normalizeToPNG(red)
+        let blue = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 0, green: 0, blue: 1))
+        let bluePNG = try GuardedImageLoader.normalizeToPNG(blue)
+        document.background.style = BackgroundStyle(
+            fill: .customImage(assetName: "assets/old.png"), padding: 8, shadowRadius: 0)
+        _ = try StudioStore.save(
+            document: document, packageURL: package, appVersion: "0.0-test",
+            pendingAssets: ["assets/old.png": redPNG])
+
+        let manager = FileManager.default
+        let staging = directory.appendingPathComponent("staging", isDirectory: true)
+        defer { try? manager.removeItem(at: staging) }
+        let stagedAssets = staging.appendingPathComponent(StudioPackageLayout.assetsDirectory, isDirectory: true)
+        let stagedManifest = staging.appendingPathComponent(ProjectPackageLayout.manifestFilename)
+        try manager.createDirectory(at: stagedAssets, withIntermediateDirectories: true)
+        try bluePNG.write(to: stagedAssets.appendingPathComponent("new.png"))
+        try Data("new".utf8).write(to: stagedManifest)
+
+        let injectedError = OCError(code: .projectCorrupt, details: ["reason": "injected"])
+        // Case 1: replacing A -> B fails manifest swap -> A is restored and B is removed.
+        #expect(throws: OCError.self) {
+            try StudioStore.commitStagedWrite(
+                packageURL: package,
+                staging: staging,
+                stagedAssetsURL: stagedAssets,
+                stagedManifestURL: stagedManifest,
+                hasAssets: true,
+                swapManifest: { _, _ in throw injectedError })
+        }
+        let reopened = try StudioStore.open(packageURL: package)
+        #expect(try reopened.loadBackgroundAssets()["assets/old.png"] != nil)
+        #expect(!manager.fileExists(atPath: package.appendingPathComponent("assets/new.png").path))
+
+        // Case 2: removing A -> none fails manifest swap -> A is restored.
+        #expect(throws: OCError.self) {
+            try StudioStore.commitStagedWrite(
+                packageURL: package,
+                staging: staging,
+                stagedAssetsURL: stagedAssets,
+                stagedManifestURL: stagedManifest,
+                hasAssets: false,
+                swapManifest: { _, _ in throw injectedError })
+        }
+        #expect(manager.fileExists(atPath: package.appendingPathComponent("assets/old.png").path))
+
+        // Case 3: adding none -> B fails manifest swap -> no orphan assets/ remains.
+        var cleared = reopened.document
+        cleared.background.style = nil
+        _ = try StudioStore.save(document: cleared, packageURL: package, appVersion: "0.0-test")
+        let assetsDir = package.appendingPathComponent(StudioPackageLayout.assetsDirectory, isDirectory: true)
+        #expect(!manager.fileExists(atPath: assetsDir.path))
+        try manager.createDirectory(at: stagedAssets, withIntermediateDirectories: true)
+        try bluePNG.write(to: stagedAssets.appendingPathComponent("new.png"))
+        #expect(throws: OCError.self) {
+            try StudioStore.commitStagedWrite(
+                packageURL: package,
+                staging: staging,
+                stagedAssetsURL: stagedAssets,
+                stagedManifestURL: stagedManifest,
+                hasAssets: true,
+                swapManifest: { _, _ in throw injectedError })
+        }
+        #expect(!manager.fileExists(atPath: assetsDir.path))
+    }
 }

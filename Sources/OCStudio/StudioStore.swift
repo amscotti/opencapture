@@ -333,8 +333,6 @@ public enum StudioStore {
         try manager.createDirectory(at: staging, withIntermediateDirectories: true)
 
         let referenced = referencedBackgroundAsset(in: document)
-        let existingAssetsURL = packageURL.appendingPathComponent(
-            StudioPackageLayout.assetsDirectory, isDirectory: true)
         let stagedAssetsURL = staging.appendingPathComponent(
             StudioPackageLayout.assetsDirectory, isDirectory: true)
 
@@ -362,26 +360,63 @@ public enum StudioStore {
         let stagedManifestURL = staging.appendingPathComponent(ProjectPackageLayout.manifestFilename)
         try data.write(to: stagedManifestURL, options: .atomic)
 
-        // Commit assets first (or GC existing assets/ when no longer referenced),
-        // then atomically swap manifest.json.
-        if referenced != nil {
-            if manager.fileExists(atPath: existingAssetsURL.path) {
-                _ = try manager.replaceItemAt(existingAssetsURL, withItemAt: stagedAssetsURL)
-            } else {
-                try manager.moveItem(at: stagedAssetsURL, to: existingAssetsURL)
-            }
-        } else if manager.fileExists(atPath: existingAssetsURL.path) {
-            try? manager.removeItem(at: existingAssetsURL)
-        }
+        try commitStagedWrite(
+            packageURL: packageURL,
+            staging: staging,
+            stagedAssetsURL: stagedAssetsURL,
+            stagedManifestURL: stagedManifestURL,
+            hasAssets: referenced != nil)
+        return LoadedStudioProject(
+            document: document, envelope: envelope, compatibility: .compatible, packageURL: packageURL)
+    }
 
+    /// Commits staged `assets/` and `manifest.json`, keeping a temporary
+    /// backup of any previous `assets/` directory inside `staging` so a
+    /// failed manifest swap restores the prior package state intact.
+    static func commitStagedWrite(
+        packageURL: URL,
+        staging: URL,
+        stagedAssetsURL: URL,
+        stagedManifestURL: URL,
+        hasAssets: Bool,
+        swapManifest: (URL, URL) throws -> Void = defaultSwapManifest
+    ) throws {
+        let manager = FileManager.default
+        let existingAssetsURL = packageURL.appendingPathComponent(
+            StudioPackageLayout.assetsDirectory, isDirectory: true)
         let manifestURL = packageURL.appendingPathComponent(ProjectPackageLayout.manifestFilename)
+        let backupAssetsURL = staging.appendingPathComponent("assets-backup", isDirectory: true)
+        var movedExistingAssetsToBackup = false
+
+        if manager.fileExists(atPath: existingAssetsURL.path) {
+            try manager.moveItem(at: existingAssetsURL, to: backupAssetsURL)
+            movedExistingAssetsToBackup = true
+        }
+        var installedNewAssets = false
+        do {
+            if hasAssets {
+                try manager.moveItem(at: stagedAssetsURL, to: existingAssetsURL)
+                installedNewAssets = true
+            }
+            try swapManifest(stagedManifestURL, manifestURL)
+        } catch {
+            if installedNewAssets, manager.fileExists(atPath: existingAssetsURL.path) {
+                try? manager.removeItem(at: existingAssetsURL)
+            }
+            if movedExistingAssetsToBackup, manager.fileExists(atPath: backupAssetsURL.path) {
+                try? manager.moveItem(at: backupAssetsURL, to: existingAssetsURL)
+            }
+            throw error
+        }
+    }
+
+    private static func defaultSwapManifest(stagedManifestURL: URL, manifestURL: URL) throws {
+        let manager = FileManager.default
         if manager.fileExists(atPath: manifestURL.path) {
             _ = try manager.replaceItemAt(manifestURL, withItemAt: stagedManifestURL)
         } else {
             try manager.moveItem(at: stagedManifestURL, to: manifestURL)
         }
-        return LoadedStudioProject(
-            document: document, envelope: envelope, compatibility: .compatible, packageURL: packageURL)
     }
 
     private static func stageBundle(bundleURL: URL, manifest: SourceBundleManifest, packageURL: URL) async throws
