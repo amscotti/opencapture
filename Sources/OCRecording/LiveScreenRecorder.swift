@@ -46,6 +46,8 @@ public final class LiveScreenRecorder: NSObject, ScreenSource, @unchecked Sendab
     private let lock = NSLock()
     private var stream: SCStream?
     private var cancelled = false
+    private var lastPixelBuffer: CVPixelBuffer?
+    private var lastHostTime: Double = 0
     private var framesContinuation: AsyncStream<VideoFrame>.Continuation?
     private var audioContinuation: AsyncStream<AudioFrame>.Continuation?
     private let request: ScreenStreamRequest
@@ -174,6 +176,8 @@ public final class LiveScreenRecorder: NSObject, ScreenSource, @unchecked Sendab
             try? await stream.stopCapture()
         }
         lock.withLock {
+            lastPixelBuffer = nil
+            lastHostTime = 0
             framesContinuation?.finish()
             audioContinuation?.finish()
             framesContinuation = nil
@@ -189,18 +193,30 @@ extension LiveScreenRecorder: SCStreamOutput {
         _ = stream
         switch type {
         case .screen:
-            guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else {
-                return
-            }
-            let idle = Self.isIdle(sampleBuffer)
+            let status = Self.frameStatus(sampleBuffer)
+            let idle = status == .idle
             let hostTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
             let arrival = RecordingClock.now()
-            _ = lock.withLock {
-                framesContinuation?.yield(
-                    VideoFrame(
-                        pixelBuffer: pixels,
-                        hostTime: hostTime.isFinite && hostTime > 0 ? hostTime : arrival,
-                        isIdle: idle))
+            let timestamp = hostTime.isFinite && hostTime > 0 ? hostTime : arrival
+            if let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
+                lock.withLock {
+                    lastPixelBuffer = pixels
+                    lastHostTime = max(lastHostTime, timestamp)
+                    framesContinuation?.yield(VideoFrame(pixelBuffer: pixels, hostTime: timestamp, isIdle: idle))
+                }
+            } else if idle {
+                // ScreenCaptureKit emits idle notifications without a pixel
+                // buffer and often repeats the last changed frame's PTS;
+                // fall back to host arrival time so timestamps stay strictly
+                // monotonic and output duration advances through static content.
+                lock.withLock {
+                    guard let last = lastPixelBuffer else { return }
+                    let candidate = hostTime.isFinite && hostTime > lastHostTime ? hostTime : arrival
+                    // Keep idle ticks separated past the writer's 600 Hz timebase.
+                    guard candidate - lastHostTime >= 0.002 else { return }
+                    lastHostTime = candidate
+                    framesContinuation?.yield(VideoFrame(pixelBuffer: last, hostTime: candidate, isIdle: true))
+                }
             }
         case .audio:
             let hostTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
@@ -221,17 +237,17 @@ extension LiveScreenRecorder: SCStreamOutput {
         }
     }
 
-    private static func isIdle(_ sampleBuffer: CMSampleBuffer) -> Bool {
-        var mode = kCMAttachmentMode_ShouldNotPropagate
+    /// Extracts `SCFrameStatus` from the sample attachments array (where
+    /// ScreenCaptureKit stores `SCStreamFrameInfo` keys).
+    public static func frameStatus(_ sampleBuffer: CMSampleBuffer) -> SCFrameStatus? {
         guard
-            let value = CMGetAttachment(
-                sampleBuffer, key: SCStreamFrameInfo.status as CFString,
-                attachmentModeOut: &mode) as? NSNumber,
-            let status = SCFrameStatus(rawValue: value.intValue)
+            let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]],
+            let value = attachments.first?[.status] as? NSNumber
         else {
-            return false
+            return nil
         }
-        return status == .idle
+        return SCFrameStatus(rawValue: value.intValue)
     }
 }
 
@@ -245,6 +261,8 @@ extension LiveScreenRecorder: SCStreamDelegate {
         let reason = String(describing: error)
         OCLogForRecording.streamStopped(reason)
         lock.withLock {
+            lastPixelBuffer = nil
+            lastHostTime = 0
             framesContinuation?.finish()
             audioContinuation?.finish()
         }
