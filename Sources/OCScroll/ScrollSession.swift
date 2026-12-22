@@ -38,6 +38,7 @@ public actor ScrollSession {
     private let frameSource: any ScrollFrameSource
     private var stitcher: ScrollStitcher
     private var lastGrabbed: CGImage?
+    private var lastGrabbedPlane: LuminancePlane?
 
     public init(configuration: Configuration, frameSource: any ScrollFrameSource) {
         self.configuration = configuration
@@ -57,8 +58,10 @@ public actor ScrollSession {
         try Task.checkCancellation()
         let frame = try await frameSource.captureFrame()
         try Task.checkCancellation()
+        let plane = LuminancePlane.make(from: frame)
         lastGrabbed = frame
-        return try stitcher.append(frame)
+        lastGrabbedPlane = plane
+        return try stitcher.append(frame, plane: plane)
     }
 
     /// Renders the stitched result from the frames gathered so far.
@@ -77,20 +80,21 @@ public actor ScrollSession {
         try Task.checkCancellation()
         let first = try await frameSource.captureFrame()
         try Task.checkCancellation()
+        let firstPlane = LuminancePlane.make(from: first)
         lastGrabbed = first
+        lastGrabbedPlane = firstPlane
         // The append runs unconditionally: call-site `onProgress?()`
         // short-circuits its argument when the callback is nil, so
         // the mutation must never live inside that argument.
-        let firstProgress = try stitcher.append(first)
+        let firstProgress = try stitcher.append(first, plane: firstPlane)
         onProgress?(firstProgress)
         var stillSteps = 0
         while true {
             try Task.checkCancellation()
             try await driver.scrollStep(
                 axis: configuration.axis, pixels: configuration.stepPixels, at: point)
-            try await settle(attempt: 0)
             try Task.checkCancellation()
-            guard let advanced = try await grabAdvancedFrame() else {
+            guard let (advanced, advancedPlane) = try await grabAdvancedFrame() else {
                 stillSteps += 1
                 if stillSteps >= configuration.endOfContentSteps {
                     return try finish()
@@ -98,9 +102,10 @@ public actor ScrollSession {
                 continue
             }
             lastGrabbed = advanced
+            lastGrabbedPlane = advancedPlane
             do {
                 let advancedProgress = try stitcher.append(
-                    advanced, expectedShiftPixels: configuration.stepPixels)
+                    advanced, plane: advancedPlane, expectedShiftPixels: configuration.stepPixels)
                 stillSteps = 0
                 onProgress?(advancedProgress)
             } catch let error as OCError
@@ -116,33 +121,66 @@ public actor ScrollSession {
 
     // MARK: - Private
 
-    /// Grabs until the frame differs from the last accepted one
-    /// (slow redraws), or nil when it never does (end of content).
-    private func grabAdvancedFrame() async throws -> CGImage? {
-        var attempt = 0
-        while true {
+    /// Polls with adaptive settle delays until the frame differs from
+    /// the last accepted one, or returns nil once the per-step budget
+    /// is exhausted (end of content). Reuses `lastGrabbedPlane` across
+    /// polls and passes the winning frame's plane straight to the
+    /// stitcher so each frame converts at most once.
+    private func grabAdvancedFrame() async throws -> (CGImage, LuminancePlane?)? {
+        let schedule = Self.settleDelays(
+            baseNanoseconds: configuration.limits.baseSettleNanoseconds,
+            speed: configuration.speed,
+            maxRetries: configuration.limits.maxSettleRetries)
+        for delay in schedule {
+            if delay > 0 {
+                try await Task.sleep(nanoseconds: delay)
+            }
             try Task.checkCancellation()
             let frame = try await frameSource.captureFrame()
-            if let last = lastGrabbed, !FrameComparator.areSameFrame(last, frame) {
-                return frame
+            let candidatePlane = LuminancePlane.make(from: frame)
+            guard let last = lastGrabbed else {
+                return (frame, candidatePlane)
             }
-            if lastGrabbed == nil {
-                return frame
+            let same: Bool
+            if let lastPlane = lastGrabbedPlane, let candidatePlane {
+                same = FrameComparator.areSameFrame(lastPlane, candidatePlane)
+            } else {
+                same = FrameComparator.areSameFrame(last, frame)
             }
-            attempt += 1
-            if attempt > configuration.limits.maxSettleRetries {
-                return nil
+            if !same {
+                return (frame, candidatePlane)
             }
-            try await settle(attempt: attempt)
         }
+        return nil
     }
 
-    /// Settle delay after a scroll step or a stale grab. Later
-    /// attempts wait longer; speed divides the base delay.
-    private func settle(attempt: Int) async throws {
-        let speed = max(configuration.speed, 0.25)
-        let base = Double(configuration.limits.baseSettleNanoseconds) / speed
-        let delay = UInt64(base * Double(attempt + 1))
-        try await Task.sleep(nanoseconds: delay)
+    /// Adaptive polling schedule for one scroll step: checks quickly
+    /// after the scroll event so fast redraws finish well under the
+    /// full base settle delay, then backs off up to `base * max(1, maxRetries)`
+    /// (divided by speed) before declaring no progress.
+    static func settleDelays(
+        baseNanoseconds: UInt64, speed: Double, maxRetries: Int
+    ) -> [UInt64] {
+        guard baseNanoseconds > 0 else {
+            return Array(repeating: 0, count: max(1, maxRetries + 1))
+        }
+        let effectiveSpeed = max(speed, 0.25)
+        let base = Double(baseNanoseconds) / effectiveSpeed
+        let initialCap = 40_000_000.0 / effectiveSpeed
+        let initial = min(base, min(initialCap, max(base / 6.0, 1.0)))
+        if maxRetries <= 0 {
+            return [UInt64(initial.rounded(.up))]
+        }
+        let budget = base * Double(maxRetries)
+        var delays: [UInt64] = []
+        var spent = 0.0
+        var next = initial
+        while spent + 0.5 < budget {
+            let step = min(next, budget - spent)
+            delays.append(UInt64(max(step.rounded(.up), 1.0)))
+            spent += step
+            next = min(next * 1.5, base)
+        }
+        return delays
     }
 }

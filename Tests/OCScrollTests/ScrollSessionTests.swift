@@ -1,9 +1,10 @@
 import CoreGraphics
 import Foundation
 import OCCore
-import OCScroll
 import TestSupport
 import Testing
+
+@testable import OCScroll
 
 actor FakeFrameSource: ScrollFrameSource {
     var frames: [CGImage]
@@ -203,5 +204,100 @@ final class ProgressTap: @unchecked Sendable {
         let result = try await session.runAutomatic(driver: FakeScrollDriver(), at: .zero)
         #expect(result.frameCount == 2)
         #expect(result.image.height == 350)
+    }
+
+    @Test func settleDelaysPollQuicklyAndRespectBudget() {
+        let normal = ScrollSession.settleDelays(baseNanoseconds: 250_000_000, speed: 1, maxRetries: 3)
+        #expect(normal.count > 1)
+        #expect(normal[0] <= 40_000_000)
+        #expect(normal.reduce(0, +) == 750_000_000)
+        for index in 1..<(normal.count - 1) {
+            #expect(normal[index] >= normal[index - 1])
+        }
+
+        let fast = ScrollSession.settleDelays(baseNanoseconds: 250_000_000, speed: 2, maxRetries: 3)
+        #expect(fast[0] <= 20_000_000)
+        #expect(fast.reduce(0, +) == 375_000_000)
+
+        let slow = ScrollSession.settleDelays(baseNanoseconds: 250_000_000, speed: 0.5, maxRetries: 3)
+        #expect(slow.reduce(0, +) == 1_500_000_000)
+
+        let single = ScrollSession.settleDelays(baseNanoseconds: 250_000_000, speed: 1, maxRetries: 0)
+        #expect(single.count == 1)
+        #expect(single[0] <= 40_000_000)
+
+        let instant = ScrollSession.settleDelays(baseNanoseconds: 0, speed: 1, maxRetries: 2)
+        #expect(instant == [0, 0, 0])
+    }
+
+    @Test func automaticRunCatchesDelayedRedrawDuringAdaptivePoll() async throws {
+        let page = try #require(ScrollFixtures.texturedPage(width: Self.width, height: 350))
+        let f0 = try #require(
+            ScrollFixtures.frame(of: page, offset: 0, length: Self.frameLength, axis: .vertical))
+        let f1 = try #require(
+            ScrollFixtures.frame(of: page, offset: 150, length: Self.frameLength, axis: .vertical))
+        // Two stale grabs after scrollStep before the delayed redraw lands.
+        let served = [f0, f0, f0, f1]
+        let session = ScrollSession(
+            configuration: ScrollSession.Configuration(
+                axis: .vertical, limits: Self.fastLimits(), stepPixels: 150),
+            frameSource: FakeFrameSource(frames: served))
+        let result = try await session.runAutomatic(driver: FakeScrollDriver(), at: .zero)
+        #expect(result.frameCount == 2)
+        #expect(result.image.height == 350)
+    }
+
+    @Test func cachedPlaneAndSignalReuseMatchesUncachedOverlap() throws {
+        let page = try #require(ScrollFixtures.texturedPage(width: Self.width, height: 500))
+        let first = try #require(
+            ScrollFixtures.frame(of: page, offset: 0, length: Self.frameLength, axis: .vertical))
+        let second = try #require(
+            ScrollFixtures.frame(of: page, offset: 150, length: Self.frameLength, axis: .vertical))
+        let prevPlane = try #require(LuminancePlane.make(from: first))
+        let nextPlane = try #require(LuminancePlane.make(from: second))
+        #expect(
+            FrameComparator.areSameFrame(prevPlane, nextPlane)
+                == FrameComparator.areSameFrame(first, second))
+        #expect(FrameComparator.areSameFrame(prevPlane, prevPlane))
+
+        let uncached = ScrollOverlap.matchOutcome(
+            previous: first, next: second, axis: .vertical, limits: ScrollLimits())
+        let cached = ScrollOverlap.matchOutcome(
+            prevPlane: prevPlane, nextPlane: nextPlane,
+            prevSignal: prevPlane.signal(axis: .vertical),
+            nextSignal: nextPlane.signal(axis: .vertical),
+            axis: .vertical, limits: ScrollLimits())
+        if case .matched(let expected) = uncached, case .matched(let actual) = cached {
+            #expect(actual == expected)
+        } else {
+            Issue.record("expected matched outcome for both uncached and cached overlap search")
+        }
+
+        // Narrow frame exercises the fallback bounds-checked strip scorer path.
+        let narrowPage = try #require(ScrollFixtures.texturedPage(width: 12, height: 350))
+        let narrowA = try #require(
+            ScrollFixtures.frame(of: narrowPage, offset: 0, length: Self.frameLength, axis: .vertical))
+        let narrowB = try #require(
+            ScrollFixtures.frame(of: narrowPage, offset: 150, length: Self.frameLength, axis: .vertical))
+        let narrowMatch = try #require(
+            ScrollOverlap.match(previous: narrowA, next: narrowB, axis: .vertical, limits: ScrollLimits()))
+        #expect(narrowMatch.overlapPixels == 50)
+    }
+
+    @Test func horizontalCachedStitchMatchesExactly() throws {
+        let page = try #require(ScrollFixtures.texturedPage(width: 500, height: Self.width))
+        let frames = try [0, 150, 300].map { offset in
+            try #require(
+                ScrollFixtures.frame(of: page, offset: offset, length: Self.frameLength, axis: .horizontal))
+        }
+        var stitcher = ScrollStitcher(axis: .horizontal, limits: ScrollLimits())
+        for frame in frames {
+            _ = try stitcher.append(frame, expectedShiftPixels: 150)
+        }
+        let result = try stitcher.render()
+        #expect(result.image.width == 500)
+        #expect(result.image.height == Self.width)
+        let comparison = try #require(TestImageComparator.compare(result.image, page, tolerance: 0))
+        #expect(comparison.differingPixelFraction == 0)
     }
 }

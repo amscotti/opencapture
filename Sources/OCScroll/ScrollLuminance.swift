@@ -35,20 +35,43 @@ struct LuminancePlane {
         return LuminancePlane(pixels: pixels, width: image.width, height: image.height)
     }
 
-    func rowMean(_ row: Int) -> Double {
-        let base = row * width
-        var sum = 0
-        for column in 0..<width {
-            sum += Int(pixels[base + column])
+    func rowMeans() -> [Double] {
+        var means = [Double](repeating: 0, count: height)
+        let invWidth = 1.0 / Double(width)
+        pixels.withUnsafeBufferPointer { buffer in
+            guard let basePtr = buffer.baseAddress else { return }
+            for row in 0..<height {
+                let rowStart = basePtr + row * width
+                var sum = 0
+                for column in 0..<width {
+                    sum += Int(rowStart[column])
+                }
+                means[row] = Double(sum) * invWidth
+            }
         }
-        return Double(sum) / Double(width)
+        return means
     }
 
-    func columnMean(_ column: Int) -> Double {
-        var sum = 0
-        for row in 0..<height {
-            sum += Int(pixels[row * width + column])
+    func columnMeans() -> [Double] {
+        var means = [Double](repeating: 0, count: width)
+        var sums = [Int](repeating: 0, count: width)
+        pixels.withUnsafeBufferPointer { buffer in
+            guard let basePtr = buffer.baseAddress else { return }
+            for row in 0..<height {
+                let rowStart = basePtr + row * width
+                for column in 0..<width {
+                    sums[column] += Int(rowStart[column])
+                }
+            }
         }
-        return Double(sum) / Double(height)
+        let invHeight = 1.0 / Double(height)
+        for column in 0..<width {
+            means[column] = Double(sums[column]) * invHeight
+        }
+        return means
+    }
+
+    func signal(axis: ScrollAxis) -> [Double] {
+        axis == .vertical ? rowMeans() : columnMeans()
     }
 }

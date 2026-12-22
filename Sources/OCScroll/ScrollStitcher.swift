@@ -21,6 +21,8 @@ public struct ScrollStitcher: Sendable {
 
     private var strips: [PlacedStrip] = []
     private var lastFrame: CGImage?
+    private var lastPlane: LuminancePlane?
+    private var lastSignal: [Double]?
     private var frameWidth = 0
     private var frameHeight = 0
     private var minOffset = 0
@@ -53,12 +55,18 @@ public struct ScrollStitcher: Sendable {
     /// their new-content crop. Throws typed scroll errors; failures
     /// leave the accumulator unchanged.
     public mutating func append(_ frame: CGImage, expectedShiftPixels: Int? = nil) throws -> ScrollProgress {
+        try append(frame, plane: nil, expectedShiftPixels: expectedShiftPixels)
+    }
+
+    mutating func append(
+        _ frame: CGImage, plane providedPlane: LuminancePlane?, expectedShiftPixels: Int? = nil
+    ) throws -> ScrollProgress {
         try Task.checkCancellation()
         guard strips.count < limits.maxFrames else {
             throw OCError(code: .scrollBoundsExceeded, details: ["tier": "hard", "reason": "frames"])
         }
         if strips.isEmpty {
-            storeFirst(frame)
+            storeFirst(frame, plane: providedPlane)
             return progress
         }
         guard frame.width == frameWidth, frame.height == frameHeight else {
@@ -67,13 +75,27 @@ public struct ScrollStitcher: Sendable {
         guard let previous = lastFrame else {
             throw OCError(code: .scrollNoOverlap, details: ["reason": "missingPrevious"])
         }
-        if FrameComparator.areSameFrame(previous, frame) {
+        guard let prevPlane = lastPlane ?? LuminancePlane.make(from: previous),
+            let nextPlane = providedPlane ?? LuminancePlane.make(from: frame)
+        else {
+            throw OCError(code: .scrollNoOverlap, details: ["reason": "noCandidate"])
+        }
+        if lastPlane == nil {
+            lastPlane = prevPlane
+        }
+        if FrameComparator.areSameFrame(prevPlane, nextPlane) {
             throw OCError(code: .scrollNoProgress, details: ["reason": "identicalFrame"])
         }
+        let prevSignal = lastSignal ?? prevPlane.signal(axis: axis)
+        if lastSignal == nil {
+            lastSignal = prevSignal
+        }
+        let nextSignal = nextPlane.signal(axis: axis)
         let match: OverlapMatch
         switch ScrollOverlap.matchOutcome(
-            previous: previous, next: frame, axis: axis, limits: limits,
-            expectedShiftPixels: expectedShiftPixels)
+            prevPlane: prevPlane, nextPlane: nextPlane,
+            prevSignal: prevSignal, nextSignal: nextSignal,
+            axis: axis, limits: limits, expectedShiftPixels: expectedShiftPixels)
         {
         case .matched(let found):
             match = found
@@ -87,7 +109,7 @@ public struct ScrollStitcher: Sendable {
                 code: .scrollSeamMismatch,
                 details: ["reason": "halfDisagreement", "score": format(match.halfAgreement)])
         }
-        try storeStrip(frame: frame, match: match)
+        try storeStrip(frame: frame, plane: nextPlane, signal: nextSignal, match: match)
         return progress
     }
 
@@ -139,15 +161,19 @@ public struct ScrollStitcher: Sendable {
         return base + (maxOffset - minOffset)
     }
 
-    private mutating func storeFirst(_ frame: CGImage) {
+    private mutating func storeFirst(_ frame: CGImage, plane: LuminancePlane?) {
         frameWidth = frame.width
         frameHeight = frame.height
         strips = [PlacedStrip(image: frame, offset: 0)]
         lastFrame = frame
+        lastPlane = plane
+        lastSignal = nil
         updateWarning()
     }
 
-    private mutating func storeStrip(frame: CGImage, match: OverlapMatch) throws {
+    private mutating func storeStrip(
+        frame: CGImage, plane: LuminancePlane, signal: [Double], match: OverlapMatch
+    ) throws {
         let frameLength = axis == .vertical ? frame.height : frame.width
         let newLength = frameLength - match.stickyPixels - match.overlapPixels
         guard newLength >= limits.minNewContentPixels else {
@@ -168,6 +194,8 @@ public struct ScrollStitcher: Sendable {
         }
         strips.append(PlacedStrip(image: crop, offset: offset))
         lastFrame = frame
+        lastPlane = plane
+        lastSignal = signal
         minOffset = nextMin
         maxOffset = nextMax
         agreements.append(match.agreement)

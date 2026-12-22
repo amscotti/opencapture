@@ -71,13 +71,27 @@ public enum ScrollOverlap {
         else {
             return .none
         }
-        let length = axis == .vertical ? previous.height : previous.width
+        return matchOutcome(
+            prevPlane: prevPlane, nextPlane: nextPlane, axis: axis, limits: limits,
+            expectedShiftPixels: expectedShiftPixels)
+    }
+
+    static func matchOutcome(
+        prevPlane: LuminancePlane, nextPlane: LuminancePlane,
+        prevSignal: [Double]? = nil, nextSignal: [Double]? = nil,
+        axis: ScrollAxis, limits: ScrollLimits, expectedShiftPixels: Int? = nil
+    ) -> ScrollMatchOutcome {
+        guard prevPlane.width == nextPlane.width, prevPlane.height == nextPlane.height else {
+            return .none
+        }
+        let length = axis == .vertical ? prevPlane.height : prevPlane.width
         guard length - limits.minNewContentPixels >= limits.minOverlapPixels else {
             return .none
         }
         let search = OverlapSearch(
-            prevPlane: prevPlane, nextPlane: nextPlane, axis: axis,
-            limits: limits, expectedShiftPixels: expectedShiftPixels, length: length)
+            prevPlane: prevPlane, nextPlane: nextPlane,
+            prevSignal: prevSignal, nextSignal: nextSignal,
+            axis: axis, limits: limits, expectedShiftPixels: expectedShiftPixels, length: length)
         return search.outcome()
     }
 }
@@ -105,6 +119,8 @@ struct OverlapSearch {
     init(
         prevPlane: LuminancePlane,
         nextPlane: LuminancePlane,
+        prevSignal: [Double]? = nil,
+        nextSignal: [Double]? = nil,
         axis: ScrollAxis,
         limits: ScrollLimits,
         expectedShiftPixels: Int?,
@@ -116,8 +132,8 @@ struct OverlapSearch {
         self.limits = limits
         self.expectedShiftPixels = expectedShiftPixels
         self.length = length
-        self.prevSignal = Self.signal(of: prevPlane, axis: axis)
-        self.nextSignal = Self.signal(of: nextPlane, axis: axis)
+        self.prevSignal = prevSignal ?? prevPlane.signal(axis: axis)
+        self.nextSignal = nextSignal ?? nextPlane.signal(axis: axis)
     }
 
     func outcome() -> ScrollMatchOutcome {
@@ -217,6 +233,11 @@ struct OverlapSearch {
     /// the sticky margin; matching plain is not enough to claim a
     /// repeated leading edge.
     private func selectSticky(plainBest: Double) -> VerifiedCandidate? {
+        // Agreement is bounded above by 1.0, so skip the entire sticky
+        // sweep when no contender can clear the win margin.
+        if plainBest + limits.stickyWinMargin > 1.0 + 1e-12 {
+            return nil
+        }
         let cap = min(limits.maxStickyPixels, length / 4)
         var contenders: [VerifiedCandidate] = []
         var sticky = 8
@@ -290,8 +311,14 @@ struct OverlapSearch {
         {
             proposals.append(focused.overlap)
         }
+        var unique: [Int] = []
+        unique.reserveCapacity(proposals.count)
+        for proposal in proposals where !unique.contains(proposal) {
+            unique.append(proposal)
+        }
+        unique.sort()
         var verified: [VerifiedCandidate] = []
-        for overlap in Array(Set(proposals)).sorted() {
+        for overlap in unique {
             if let candidate = verify(overlap: overlap, sticky: sticky) {
                 verified.append(candidate)
             }
@@ -342,13 +369,6 @@ struct OverlapSearch {
             overlap += 1
         }
         return passing
-    }
-
-    private static func signal(of plane: LuminancePlane, axis: ScrollAxis) -> [Double] {
-        if axis == .vertical {
-            return (0..<plane.height).map { plane.rowMean($0) }
-        }
-        return (0..<plane.width).map { plane.columnMean($0) }
     }
 
     /// Mean absolute line-signature difference for one candidate

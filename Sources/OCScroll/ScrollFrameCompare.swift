@@ -16,24 +16,38 @@ public enum FrameComparator {
         else {
             return false
         }
-        let strideX = max(1, prevPlane.width / 160)
-        let strideY = max(1, prevPlane.height / 160)
+        return areSameFrame(prevPlane, nextPlane)
+    }
+
+    static func areSameFrame(_ prevPlane: LuminancePlane, _ nextPlane: LuminancePlane) -> Bool {
+        let width = prevPlane.width
+        let height = prevPlane.height
+        guard width == nextPlane.width, height == nextPlane.height else {
+            return false
+        }
+        let strideX = max(1, width / 160)
+        let strideY = max(1, height / 160)
         var sum = 0
         var count = 0
-        var row = 0
-        while row < prevPlane.height {
-            var column = 0
-            while column < prevPlane.width {
-                let index = row * prevPlane.width + column
-                let delta =
-                    prevPlane.pixels[index] > nextPlane.pixels[index]
-                    ? prevPlane.pixels[index] - nextPlane.pixels[index]
-                    : nextPlane.pixels[index] - prevPlane.pixels[index]
-                sum += Int(delta)
-                count += 1
-                column += strideX
+        prevPlane.pixels.withUnsafeBufferPointer { prevBuf in
+            nextPlane.pixels.withUnsafeBufferPointer { nextBuf in
+                guard let prevPtr = prevBuf.baseAddress, let nextPtr = nextBuf.baseAddress else {
+                    return
+                }
+                var row = 0
+                while row < height {
+                    let rowOffset = row * width
+                    var column = 0
+                    while column < width {
+                        let a = Int(prevPtr[rowOffset + column])
+                        let b = Int(nextPtr[rowOffset + column])
+                        sum += a > b ? a - b : b - a
+                        count += 1
+                        column += strideX
+                    }
+                    row += strideY
+                }
             }
-            row += strideY
         }
         guard count > 0 else {
             return false

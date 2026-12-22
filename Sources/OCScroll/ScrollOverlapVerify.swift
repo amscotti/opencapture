@@ -143,47 +143,89 @@ extension OverlapSearch {
         overlap: Int, sticky: Int, drift: Int, sample: StripSample, rowRange: Range<Int>? = nil
     ) -> Double {
         let width = prevPlane.width
-        var columns: [Int] = []
         // Every drift compares the same interior domain. Dropping different
         // edge pixels per candidate rewards shifts that merely hide borders.
         let inset = min(max(limits.maxDriftPixels, sample.selectionInset), max((width - 1) / 2, 0))
-        var scan = inset
-        while scan < width - inset {
-            columns.append(scan)
-            scan += sample.columnStride
+        let scanStart = inset
+        let scanEnd = width - inset
+        guard scanStart < scanEnd else {
+            return Double.infinity
         }
+        let colStart: Int
+        let colEnd: Int
         if let half = sample.half {
             let mid = width / 2
-            columns = columns.filter { half == 0 ? $0 < mid : $0 >= mid }
+            if half == 0 {
+                colStart = scanStart
+                colEnd = min(scanEnd, mid)
+            } else {
+                let offset = max(0, mid - scanStart)
+                let steps = (offset + sample.columnStride - 1) / sample.columnStride
+                colStart = scanStart + steps * sample.columnStride
+                colEnd = scanEnd
+            }
+        } else {
+            colStart = scanStart
+            colEnd = scanEnd
         }
-        guard !columns.isEmpty else {
+        guard colStart < colEnd else {
             return Double.infinity
         }
         let prevBase = prevPlane.height - overlap
-        var sum = 0.0
-        var count = 0
-        var row = max(rowRange?.lowerBound ?? 0, sample.selectionInset)
+        let rowStart = max(rowRange?.lowerBound ?? 0, sample.selectionInset)
         let rowEnd = min(rowRange?.upperBound ?? overlap, overlap - sample.selectionInset)
-        while row < rowEnd {
-            for column in columns {
-                let paired = column + drift
-                guard paired >= 0, paired < width else {
-                    continue
+        guard rowStart < rowEnd else {
+            return Double.infinity
+        }
+        let strideX = sample.columnStride
+        let strideY = sample.rowStride
+        let ceiling = sample.ceiling
+        let guaranteedInBounds = colStart + drift >= 0 && colEnd - 1 + drift < width
+        var sum = 0
+        var count = 0
+        prevPlane.pixels.withUnsafeBufferPointer { prevBuf in
+            nextPlane.pixels.withUnsafeBufferPointer { nextBuf in
+                guard let prevPtr = prevBuf.baseAddress, let nextPtr = nextBuf.baseAddress else {
+                    return
                 }
-                let first = prevPlane.pixels[(prevBase + row) * width + column]
-                let second = nextPlane.pixels[(sticky + row) * width + paired]
-                sum += Double(first > second ? first - second : second - first)
-                count += 1
+                var row = rowStart
+                while row < rowEnd {
+                    let prevRowOffset = (prevBase + row) * width
+                    let nextRowOffset = (sticky + row) * width + drift
+                    if guaranteedInBounds {
+                        var column = colStart
+                        while column < colEnd {
+                            let first = Int(prevPtr[prevRowOffset + column])
+                            let second = Int(nextPtr[nextRowOffset + column])
+                            sum += first > second ? first - second : second - first
+                            count += 1
+                            column += strideX
+                        }
+                    } else {
+                        var column = colStart
+                        while column < colEnd {
+                            let paired = column + drift
+                            if paired >= 0, paired < width {
+                                let first = Int(prevPtr[prevRowOffset + column])
+                                let second = Int(nextPtr[nextRowOffset + column])
+                                sum += first > second ? first - second : second - first
+                                count += 1
+                            }
+                            column += strideX
+                        }
+                    }
+                    if count > 64, Double(sum) / Double(count) > ceiling {
+                        count = -1
+                        return
+                    }
+                    row += strideY
+                }
             }
-            if count > 64, sum / Double(count) > sample.ceiling {
-                return Double.infinity
-            }
-            row += sample.rowStride
         }
         guard count > 0 else {
             return Double.infinity
         }
-        return sum / Double(count)
+        return Double(sum) / Double(count)
     }
 
     private func horizontalStripScore(
@@ -191,44 +233,86 @@ extension OverlapSearch {
     ) -> Double {
         let width = prevPlane.width
         let height = prevPlane.height
-        var rows: [Int] = []
         let inset = min(max(limits.maxDriftPixels, sample.selectionInset), max((height - 1) / 2, 0))
-        var scan = inset
-        while scan < height - inset {
-            rows.append(scan)
-            scan += sample.columnStride
+        let scanStart = inset
+        let scanEnd = height - inset
+        guard scanStart < scanEnd else {
+            return Double.infinity
         }
+        let rowStart: Int
+        let rowEnd: Int
         if let half = sample.half {
             let mid = height / 2
-            rows = rows.filter { half == 0 ? $0 < mid : $0 >= mid }
+            if half == 0 {
+                rowStart = scanStart
+                rowEnd = min(scanEnd, mid)
+            } else {
+                let offset = max(0, mid - scanStart)
+                let steps = (offset + sample.columnStride - 1) / sample.columnStride
+                rowStart = scanStart + steps * sample.columnStride
+                rowEnd = scanEnd
+            }
+        } else {
+            rowStart = scanStart
+            rowEnd = scanEnd
         }
-        guard !rows.isEmpty else {
+        guard rowStart < rowEnd else {
             return Double.infinity
         }
         let prevBase = width - overlap
-        var sum = 0.0
+        let colStart = max(rowRange?.lowerBound ?? 0, sample.selectionInset)
+        let colEnd = min(rowRange?.upperBound ?? overlap, overlap - sample.selectionInset)
+        guard colStart < colEnd else {
+            return Double.infinity
+        }
+        let strideRow = sample.columnStride
+        let strideCol = sample.rowStride
+        let ceiling = sample.ceiling
+        let guaranteedInBounds = rowStart + drift >= 0 && rowEnd - 1 + drift < height
+        var sum = 0
         var count = 0
-        var column = max(rowRange?.lowerBound ?? 0, sample.selectionInset)
-        let columnEnd = min(rowRange?.upperBound ?? overlap, overlap - sample.selectionInset)
-        while column < columnEnd {
-            for row in rows {
-                let paired = row + drift
-                guard paired >= 0, paired < height else {
-                    continue
+        prevPlane.pixels.withUnsafeBufferPointer { prevBuf in
+            nextPlane.pixels.withUnsafeBufferPointer { nextBuf in
+                guard let prevPtr = prevBuf.baseAddress, let nextPtr = nextBuf.baseAddress else {
+                    return
                 }
-                let first = prevPlane.pixels[row * width + prevBase + column]
-                let second = nextPlane.pixels[paired * width + sticky + column]
-                sum += Double(first > second ? first - second : second - first)
-                count += 1
+                var column = colStart
+                while column < colEnd {
+                    let prevCol = prevBase + column
+                    let nextCol = sticky + column
+                    if guaranteedInBounds {
+                        var row = rowStart
+                        while row < rowEnd {
+                            let first = Int(prevPtr[row * width + prevCol])
+                            let second = Int(nextPtr[(row + drift) * width + nextCol])
+                            sum += first > second ? first - second : second - first
+                            count += 1
+                            row += strideRow
+                        }
+                    } else {
+                        var row = rowStart
+                        while row < rowEnd {
+                            let paired = row + drift
+                            if paired >= 0, paired < height {
+                                let first = Int(prevPtr[row * width + prevCol])
+                                let second = Int(nextPtr[paired * width + nextCol])
+                                sum += first > second ? first - second : second - first
+                                count += 1
+                            }
+                            row += strideRow
+                        }
+                    }
+                    if count > 64, Double(sum) / Double(count) > ceiling {
+                        count = -1
+                        return
+                    }
+                    column += strideCol
+                }
             }
-            if count > 64, sum / Double(count) > sample.ceiling {
-                return Double.infinity
-            }
-            column += sample.rowStride
         }
         guard count > 0 else {
             return Double.infinity
         }
-        return sum / Double(count)
+        return Double(sum) / Double(count)
     }
 }
