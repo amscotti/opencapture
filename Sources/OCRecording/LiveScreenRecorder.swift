@@ -166,6 +166,7 @@ public final class LiveScreenRecorder: NSObject, ScreenSource, @unchecked Sendab
     }
 
     public func stop() async {
+        let stopTime = RecordingClock.now()
         let stream: SCStream? = lock.withLock {
             cancelled = true
             let stream = self.stream
@@ -176,6 +177,12 @@ public final class LiveScreenRecorder: NSObject, ScreenSource, @unchecked Sendab
             try? await stream.stopCapture()
         }
         lock.withLock {
+            if let held = Self.finalHeldFrame(
+                lastPixelBuffer: lastPixelBuffer, lastHostTime: lastHostTime, stopTime: stopTime)
+            {
+                lastHostTime = held.hostTime
+                framesContinuation?.yield(held)
+            }
             lastPixelBuffer = nil
             lastHostTime = 0
             framesContinuation?.finish()
@@ -183,6 +190,23 @@ public final class LiveScreenRecorder: NSObject, ScreenSource, @unchecked Sendab
             framesContinuation = nil
             audioContinuation = nil
         }
+    }
+
+    /// Emits a trailing held frame when ScreenCaptureKit stopped delivering
+    /// idle notifications on a static screen before `stop()` ran. Keeps
+    /// timestamps strictly monotonic past the writer's 600 Hz timebase.
+    static func finalHeldFrame(
+        lastPixelBuffer: CVPixelBuffer?, lastHostTime: Double, stopTime: Double
+    ) -> VideoFrame? {
+        guard
+            let lastPixelBuffer,
+            lastHostTime > 0,
+            stopTime.isFinite,
+            stopTime - lastHostTime >= 0.002
+        else {
+            return nil
+        }
+        return VideoFrame(pixelBuffer: lastPixelBuffer, hostTime: stopTime, isIdle: true)
     }
 }
 
