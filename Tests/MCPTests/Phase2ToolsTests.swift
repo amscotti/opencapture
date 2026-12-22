@@ -629,4 +629,123 @@ import UniformTypeIdentifiers
             #expect(abs(exportedDuration - expectedDuration) <= (1.0 / 30.0) + 0.02)
         }
     }
+
+    @Test func studioCalloutOpsRoundTripAndValidation() async throws {
+        let workspace = try TempWorkspace(prefix: "mcp-studio-callouts")
+        defer { workspace.cleanup() }
+        let policy = PathPolicy(config: MCPConfig(allowedWriteDirs: [workspace.directory]))
+        let movieURL = workspace.fileURL(named: "callout-src.mp4")
+        let projURL = workspace.fileURL(named: "callout.ocproj")
+        let frameURL = workspace.fileURL(named: "callout-frame.png")
+        try await Self.makeShortMP4(url: movieURL, width: 160, height: 120, frames: 30)
+
+        try await EncoderGate.run {
+            _ = try await StudioCreateProjectTool(policy: policy).call(arguments: [
+                "sourcePath": .string(movieURL.path),
+                "outputProjectPath": .string(projURL.path),
+            ])
+            let initial = try Self.decodeJSON(
+                try await StudioInspectProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path)
+                ]))
+            #expect(initial["callouts"]?.arrayValue?.isEmpty == true)
+
+            let added = try Self.decodeJSON(
+                try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "calloutOp": .object([
+                        "op": .string("add"),
+                        "kind": .string("text"),
+                        "startTime": .number(0.0),
+                        "endTime": .number(0.9),
+                        "fadeDuration": .number(0.0),
+                        "text": .string("Top story"),
+                        "anchorX": .number(0.5),
+                        "anchorY": .number(0.25),
+                    ]),
+                ]))
+            let firstCallout = try #require(added["callouts"]?.arrayValue?.first?.objectValue)
+            let calloutID = try #require(firstCallout["id"]?.stringValue)
+            #expect(firstCallout["text"]?.stringValue == "Top story")
+
+            let updated = try Self.decodeJSON(
+                try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "calloutOp": .object([
+                        "op": .string("update"),
+                        "id": .string(calloutID),
+                        "text": .string("Updated note"),
+                    ]),
+                ]))
+            #expect(
+                updated["callouts"]?.arrayValue?.first?.objectValue?["text"]?.stringValue == "Updated note")
+
+            let renderResult = try await StudioRenderFrameTool(policy: policy).call(arguments: [
+                "projectPath": .string(projURL.path),
+                "timelineSeconds": .number(0.5),
+                "outputPath": .string(frameURL.path),
+            ])
+            #expect(!renderResult.isError)
+            #expect(FileManager.default.fileExists(atPath: frameURL.path))
+
+            // Invalid callout ops must fail with -32602.
+            await Self.expectInvalidParams {
+                _ = try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "calloutOp": .object(["op": .string("bogus")]),
+                ])
+            }
+            await Self.expectInvalidParams {
+                _ = try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "calloutOp": .object([
+                        "op": .string("add"),
+                        "kind": .string("arrow"),
+                        "startTime": .number(0.5),
+                        "endTime": .number(0.2),
+                    ]),
+                ])
+            }
+            await Self.expectInvalidParams {
+                _ = try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "calloutOp": .object([
+                        "op": .string("remove"),
+                        "id": .string(UUID().uuidString),
+                    ]),
+                ])
+            }
+
+            let removed = try Self.decodeJSON(
+                try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "calloutOp": .object(["op": .string("remove"), "id": .string(calloutID)]),
+                ]))
+            #expect(removed["callouts"]?.arrayValue?.isEmpty == true)
+
+            _ = try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                "projectPath": .string(projURL.path),
+                "overwrite": .bool(true),
+                "calloutOp": .object([
+                    "op": .string("add"),
+                    "kind": .string("box"),
+                    "startTime": .number(0.1),
+                    "endTime": .number(0.8),
+                ]),
+            ])
+            let cleared = try Self.decodeJSON(
+                try await StudioUpdateProjectTool(policy: policy).call(arguments: [
+                    "projectPath": .string(projURL.path),
+                    "overwrite": .bool(true),
+                    "calloutOp": .object(["op": .string("clear")]),
+                ]))
+            #expect(cleared["callouts"]?.arrayValue?.isEmpty == true)
+        }
+    }
 }

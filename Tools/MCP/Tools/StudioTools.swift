@@ -116,7 +116,7 @@ public struct StudioInspectProjectTool: MCPToolHandler {
         MCPToolDefinition(
             name: "studio_inspect_project",
             description:
-                "Opens a Studio .ocproj read-only and returns source metadata, segments, zoom keys, cursor/click/key/camera/background/blur/audio decisions, and available export presets.",
+                "Opens a Studio .ocproj read-only and returns source metadata, segments, zoom keys, callouts, cursor/click/key/camera/background/blur/audio decisions, and available export presets.",
             inputSchema: .object([
                 "type": .string("object"),
                 "required": .array([.string("projectPath")]),
@@ -146,7 +146,7 @@ public struct StudioUpdateProjectTool: MCPToolHandler {
         MCPToolDefinition(
             name: "studio_update_project",
             description:
-                "Applies validated partial edits to a Studio .ocproj (timelineOp cut/split/trim/setRate/resetSegments, zoom keys/clear/generateSmartZoom, cursor, clicks, keys, camera, background with optional imagePath, blur, audio with optional speedMode) and saves atomically. Pass outputProjectPath to copy or overwrite: true to update in place.",
+                "Applies validated partial edits to a Studio .ocproj (timelineOp cut/split/trim/setRate/resetSegments, zoom keys/clear/generateSmartZoom, calloutOp add/update/remove/clear, cursor, clicks, keys, camera, background with optional imagePath, blur, audio with optional speedMode) and saves atomically. Pass outputProjectPath to copy or overwrite: true to update in place.",
             inputSchema: .object([
                 "type": .string("object"),
                 "required": .array([.string("projectPath")]),
@@ -156,6 +156,7 @@ public struct StudioUpdateProjectTool: MCPToolHandler {
                     "overwrite": .object(["type": .string("boolean")]),
                     "timelineOp": .object(["type": .string("object")]),
                     "zoom": .object(["type": .string("object")]),
+                    "calloutOp": .object(["type": .string("object")]),
                     "cursor": .object(["type": .string("object")]),
                     "clicks": .object(["type": .string("object")]),
                     "keys": .object(["type": .string("object")]),
@@ -424,6 +425,9 @@ private enum StudioPatchApplier {
         }
         if let rawZoom = arguments["zoom"] {
             try applyZoom(rawZoom, to: &document, journal: journal)
+        }
+        if let rawCallout = arguments["calloutOp"] {
+            try applyCalloutOp(rawCallout, to: &document)
         }
         if let rawCursor = arguments["cursor"] {
             try applyCursor(rawCursor, to: &document)
@@ -754,6 +758,157 @@ private enum StudioPatchApplier {
             document.audio.speedMode = mode
         }
     }
+
+    private static func applyCalloutOp(_ raw: JSONRPCValue, to document: inout StudioProjectDocument) throws {
+        guard let dict = raw.objectValue, let op = dict["op"]?.stringValue else {
+            throw MCPProtocolError.invalidParams("calloutOp must be an object with string field 'op'")
+        }
+        switch op {
+        case "clear":
+            document.callouts = []
+        case "remove":
+            guard let idString = dict["id"]?.stringValue, let id = UUID(uuidString: idString) else {
+                throw MCPProtocolError.invalidParams("calloutOp remove requires UUID field 'id'")
+            }
+            guard document.callouts.contains(where: { $0.id == id }) else {
+                throw MCPProtocolError.invalidParams("Unknown callout id: \(idString)")
+            }
+            document.callouts.removeAll { $0.id == id }
+        case "add":
+            let callout = try parseNewCallout(dict)
+            document.callouts.append(callout)
+            sortCallouts(&document.callouts)
+        case "update":
+            guard let idString = dict["id"]?.stringValue, let id = UUID(uuidString: idString) else {
+                throw MCPProtocolError.invalidParams("calloutOp update requires UUID field 'id'")
+            }
+            guard let index = document.callouts.firstIndex(where: { $0.id == id }) else {
+                throw MCPProtocolError.invalidParams("Unknown callout id: \(idString)")
+            }
+            document.callouts[index] = try applyCalloutPatch(dict, to: document.callouts[index])
+            sortCallouts(&document.callouts)
+        default:
+            throw MCPProtocolError.invalidParams("Unsupported calloutOp: \(op)")
+        }
+    }
+
+    private static func parseNewCallout(_ dict: [String: JSONRPCValue]) throws -> StudioCallout {
+        guard let kindRaw = dict["kind"]?.stringValue, let kind = StudioCalloutKind(rawValue: kindRaw) else {
+            throw MCPProtocolError.invalidParams("calloutOp add requires kind ('text'|'arrow'|'box')")
+        }
+        let id: UUID
+        if let idString = dict["id"]?.stringValue {
+            guard let parsed = UUID(uuidString: idString) else {
+                throw MCPProtocolError.invalidParams("calloutOp add 'id' must be a valid UUID")
+            }
+            id = parsed
+        } else {
+            id = UUID()
+        }
+        guard let startTime = dict["startTime"]?.doubleValue, startTime.isFinite, startTime >= 0 else {
+            throw MCPProtocolError.invalidParams("calloutOp add requires finite startTime >= 0")
+        }
+        guard let endTime = dict["endTime"]?.doubleValue, endTime.isFinite, endTime >= startTime else {
+            throw MCPProtocolError.invalidParams("calloutOp add requires finite endTime >= startTime")
+        }
+        let base = StudioCallout(id: id, kind: kind, startTime: startTime, endTime: endTime)
+        return try applyCalloutPatch(dict, to: base)
+    }
+
+    private static func applyCalloutPatch(
+        _ dict: [String: JSONRPCValue], to existing: StudioCallout
+    ) throws -> StudioCallout {
+        var next = existing
+        if let rawKind = dict["kind"] {
+            guard let kindRaw = rawKind.stringValue, let kind = StudioCalloutKind(rawValue: kindRaw) else {
+                throw MCPProtocolError.invalidParams("callout kind must be 'text', 'arrow', or 'box'")
+            }
+            next.kind = kind
+        }
+        if let rawStart = dict["startTime"] {
+            guard let start = rawStart.doubleValue, start.isFinite, start >= 0 else {
+                throw MCPProtocolError.invalidParams("callout startTime must be finite and >= 0")
+            }
+            next.startTime = start
+        }
+        if let rawEnd = dict["endTime"] {
+            guard let end = rawEnd.doubleValue, end.isFinite, end >= next.startTime else {
+                throw MCPProtocolError.invalidParams("callout endTime must be finite and >= startTime")
+            }
+            next.endTime = end
+        } else if next.endTime < next.startTime {
+            next.endTime = next.startTime
+        }
+        if let rawFade = dict["fadeDuration"] {
+            guard let fade = rawFade.doubleValue, fade.isFinite, fade >= 0 else {
+                throw MCPProtocolError.invalidParams("callout fadeDuration must be finite and >= 0")
+            }
+            next.fadeDuration = fade
+        }
+        if let rawColor = dict["color"] {
+            let rgba = try StyleJSONParser.parseRGBAColor(rawColor, defaultColor: (0.95, 0.26, 0.22, 1))
+            next.color = StudioCalloutColor(red: rgba.r, green: rgba.g, blue: rgba.b, alpha: rgba.a)
+        }
+        if let rawText = dict["text"] {
+            guard let text = rawText.stringValue else {
+                throw MCPProtocolError.invalidParams("callout text must be a string")
+            }
+            next.text = text
+        }
+        if let rawFontSize = dict["fontSize"] {
+            guard let fontSize = rawFontSize.doubleValue, fontSize.isFinite, (10...96).contains(fontSize) else {
+                throw MCPProtocolError.invalidParams("callout fontSize must be in 10...96")
+            }
+            next.fontSize = fontSize
+        }
+        if let rawStroke = dict["strokeWidth"] {
+            guard let stroke = rawStroke.doubleValue, stroke.isFinite, (1...24).contains(stroke) else {
+                throw MCPProtocolError.invalidParams("callout strokeWidth must be in 1...24")
+            }
+            next.strokeWidth = stroke
+        }
+        if let rawBG = dict["backgroundOpacity"] {
+            guard let opacity = rawBG.doubleValue, opacity.isFinite, (0...1).contains(opacity) else {
+                throw MCPProtocolError.invalidParams("callout backgroundOpacity must be in 0...1")
+            }
+            next.backgroundOpacity = opacity
+        }
+        for (key, assign) in [
+            ("anchorX", \StudioCallout.anchorX),
+            ("anchorY", \StudioCallout.anchorY),
+            ("startX", \StudioCallout.startX),
+            ("startY", \StudioCallout.startY),
+            ("endX", \StudioCallout.endX),
+            ("endY", \StudioCallout.endY),
+        ] {
+            if let rawVal = dict[key] {
+                guard let value = rawVal.doubleValue, value.isFinite, (0...1).contains(value) else {
+                    throw MCPProtocolError.invalidParams("callout \(key) must be in 0...1")
+                }
+                next[keyPath: assign] = value
+            }
+        }
+        if let rawCurved = dict["curved"] {
+            guard let curved = rawCurved.boolValue else {
+                throw MCPProtocolError.invalidParams("callout curved must be a boolean")
+            }
+            next.curved = curved
+        }
+        if let rawRadius = dict["cornerRadius"] {
+            guard let radius = rawRadius.doubleValue, radius.isFinite, (0...48).contains(radius) else {
+                throw MCPProtocolError.invalidParams("callout cornerRadius must be in 0...48")
+            }
+            next.cornerRadius = radius
+        }
+        return next
+    }
+
+    private static func sortCallouts(_ callouts: inout [StudioCallout]) {
+        callouts.sort { lhs, rhs in
+            if lhs.startTime != rhs.startTime { return lhs.startTime < rhs.startTime }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+    }
 }
 
 private enum StudioJSON {
@@ -777,6 +932,33 @@ private enum StudioJSON {
                 "centerY": .number(key.centerY),
                 "scale": .number(key.scale),
                 "origin": .string(key.origin.rawValue),
+            ])
+        }
+        let calloutsJSON: [JSONRPCValue] = doc.callouts.map { callout in
+            .object([
+                "id": .string(callout.id.uuidString),
+                "kind": .string(callout.kind.rawValue),
+                "startTime": .number(callout.startTime),
+                "endTime": .number(callout.endTime),
+                "fadeDuration": .number(callout.fadeDuration),
+                "color": .object([
+                    "r": .number(callout.color.red),
+                    "g": .number(callout.color.green),
+                    "b": .number(callout.color.blue),
+                    "a": .number(callout.color.alpha),
+                ]),
+                "text": .string(callout.text),
+                "fontSize": .number(callout.fontSize),
+                "strokeWidth": .number(callout.strokeWidth),
+                "backgroundOpacity": .number(callout.backgroundOpacity),
+                "anchorX": .number(callout.anchorX),
+                "anchorY": .number(callout.anchorY),
+                "startX": .number(callout.startX),
+                "startY": .number(callout.startY),
+                "endX": .number(callout.endX),
+                "endY": .number(callout.endY),
+                "curved": .bool(callout.curved),
+                "cornerRadius": .number(callout.cornerRadius),
             ])
         }
         var cursorObj: [String: JSONRPCValue] = [
@@ -826,6 +1008,7 @@ private enum StudioJSON {
                 "isIdentity": .bool(doc.zoom.isIdentity),
                 "keys": .array(zoomKeys),
             ]),
+            "callouts": .array(calloutsJSON),
             "cursor": .object(cursorObj),
             "clicks": .object([
                 "enabled": .bool(doc.clicks.enabled),

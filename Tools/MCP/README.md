@@ -44,10 +44,11 @@ The binary is emitted at `.build/release/opencapture-mcp`.
 ### Studio Video (default)
 - `studio_list_presets` — Lists built-in `StudioExportPreset` IDs and `BackgroundLibrary` design IDs.
 - `studio_create_project` — Creates a self-contained Studio `.ocproj` from a movie file or `.ocrec` bundle.
-- `studio_inspect_project` — Read-only `.ocproj` inspection returning source metadata, `segments`, `zoom`, `cursor`, `clicks`, `keys`, `camera`, `background`, `blur`, `audio`, and `availablePresets`.
+- `studio_inspect_project` — Read-only `.ocproj` inspection returning source metadata, `segments`, `zoom`, `callouts`, `cursor`, `clicks`, `keys`, `camera`, `background`, `blur`, `audio`, and `availablePresets`.
 - `studio_update_project` — Applies validated partial edits atomically (pass `outputProjectPath` to write a copy, or `overwrite: true` to update `projectPath` in place):
   - `timelineOp`: `{op: "cut", start, end}` | `{op: "split", at}` | `{op: "trim", segmentId, edge: "start"|"end", to}` | `{op: "setRate", segmentId, rate}` (`rate` finite in `0.25...8.0`; auto-remaps zoom keys) | `{op: "resetSegments"}`
   - `zoom`: `{clear: true}` | `{keys: [{time, centerX, centerY, scale, origin?}]}` | `{generateSmartZoom: {...}}`
+  - `calloutOp`: `{op: "add", kind: "text"|"arrow"|"box", startTime, endTime, fadeDuration?, color?, text?, fontSize?, strokeWidth?, backgroundOpacity?, anchorX?, anchorY?, startX?, startY?, endX?, endY?, curved?, cornerRadius?}` | `{op: "update", id, ...}` | `{op: "remove", id}` | `{op: "clear"}` (normalized `[0, 1]` source-video coords, output timeline seconds)
   - `cursor`: `{mode?: "show"|"hide", scale?, smoothing?, highlight?: null|{color?, radius?, lineWidth?}}`
   - `clicks`: `{enabled?, style?: {color?, diameter?, filled?, animate?}}`
   - `keys`: `{visible?, shortcutsOnly?}`
