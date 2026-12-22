@@ -94,24 +94,24 @@ public struct AppDragTileView: View {
         let icon = NSWorkspace.shared.icon(forFile: bundleURL.path)
         let appName = bundleURL.deletingPathExtension().lastPathComponent
         return HStack(spacing: OCDesignTokens.Geometry.paddingS) {
+            Image(systemName: "line.3.horizontal")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Image(nsImage: icon)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 36, height: 36)
+                .frame(width: 32, height: 32)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(appName)
-                    .font(OCDesignTokens.Font.callout.weight(.semibold))
-                    .lineLimit(1)
-                Image(systemName: "line.3.horizontal")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
+            Text(appName)
+                .font(OCDesignTokens.Font.callout.weight(.semibold))
+                .lineLimit(1)
         }
         .padding(.horizontal, OCDesignTokens.Geometry.paddingS)
-        .padding(.vertical, OCDesignTokens.Geometry.paddingXS)
-        .background(.background, in: RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusS))
+        .padding(.vertical, 6)
+        .background(
+            Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusS)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusS)
                 .strokeBorder(.separator, lineWidth: 1)
@@ -209,13 +209,13 @@ public struct PermissionsSectionView: View {
             if status != .granted {
                 HStack(spacing: OCDesignTokens.Geometry.paddingS) {
                     if status == .requestNeeded || status == .unknown {
-                        Button(OCUIStrings.grantAccess) {
-                            Task {
-                                await model.requestPermission(kind)
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        GrantAccessButton(
+                            isPrimary: PermissionCardText.isRequired(for: kind),
+                            action: {
+                                Task {
+                                    await model.requestPermission(kind)
+                                }
+                            })
                     }
                     Button(OCUIStrings.openSystemSettings) {
                         model.openSystemSettings(pane)
@@ -227,5 +227,26 @@ public struct PermissionsSectionView: View {
             }
         }
         .padding(.vertical, OCDesignTokens.Geometry.paddingXS)
+    }
+}
+
+/// Crisp button chrome for permission grant actions: prominent for
+/// required Screen Recording, bordered with clear contrast for optional
+/// grants across both light and dark appearances.
+struct GrantAccessButton: View {
+    let isPrimary: Bool
+    let action: () -> Void
+
+    var body: some View {
+        if isPrimary {
+            Button(OCUIStrings.grantAccess, action: action)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        } else {
+            Button(OCUIStrings.grantAccess, action: action)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(.primary)
+        }
     }
 }

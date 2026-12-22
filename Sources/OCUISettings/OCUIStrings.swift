@@ -19,6 +19,7 @@ public enum OCUIStrings {
 
     public static var preferencesTitle: String { text("prefs.title") }
     public static var searchPlaceholder: String { text("prefs.search.placeholder") }
+    public static var searchEmpty: String { text("prefs.search.empty") }
     public static var searchReservedHelp: String { text("prefs.search.reservedHelp") }
     public static var generalTab: String { text("prefs.tab.general") }
     public static var screenshotsTab: String { text("prefs.tab.screenshots") }
@@ -31,6 +32,9 @@ public enum OCUIStrings {
     public static var advancedTab: String { text("prefs.tab.advanced") }
     public static var aboutTab: String { text("prefs.tab.about") }
     public static var resetPane: String { text("prefs.resetPane") }
+    public static func points(_ value: Double) -> String {
+        String(format: text("prefs.value.points"), String(Int(value.rounded())))
+    }
 
     // MARK: - Screenshots pane
 

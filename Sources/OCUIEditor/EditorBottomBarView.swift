@@ -26,8 +26,13 @@ public struct EditorBottomBarView: View {
             Spacer()
             dragMeButton
             actionButtons
-            Toggle(EditorStrings.alwaysOnTop, isOn: $model.alwaysOnTop)
-                .toggleStyle(.checkbox)
+            Toggle(isOn: $model.alwaysOnTop) {
+                Label(EditorStrings.alwaysOnTop, systemImage: model.alwaysOnTop ? "pin.fill" : "pin")
+            }
+            .toggleStyle(.button)
+            .controlSize(.regular)
+            .tint(model.alwaysOnTop ? OCDesignTokens.Color.accentPrimary : nil)
+            .help(EditorStrings.alwaysOnTop)
             doneButton
         }
         .padding(.horizontal, OCDesignTokens.Geometry.paddingM)

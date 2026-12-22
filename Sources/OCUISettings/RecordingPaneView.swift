@@ -28,8 +28,16 @@ public struct RecordingPaneView: View {
                 }
                 Toggle(OCUIStrings.recordingRetinaDownscale, isOn: retinaDownscaleBinding)
                     .help(OCUIStrings.recordingRetinaDownscaleHelp)
-                Slider(value: gifQualityBinding, in: 0...1) {
-                    Text(OCUIStrings.recordingGIFQuality)
+                LabeledContent(OCUIStrings.recordingGIFQuality) {
+                    HStack(spacing: OCDesignTokens.Geometry.paddingS) {
+                        Slider(value: gifQualityBinding, in: 0...1)
+                            .labelsHidden()
+                            .accessibilityLabel(OCUIStrings.recordingGIFQuality)
+                        Text("\(Int((model.snapshot.recording.gifQuality * 100).rounded()))%")
+                            .font(OCDesignTokens.Font.readout)
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 36, alignment: .trailing)
+                    }
                 }
             }
             Section(OCUIStrings.recordingSession) {

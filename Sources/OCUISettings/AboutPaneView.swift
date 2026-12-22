@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import OCDesign
 import SwiftUI
@@ -6,7 +7,7 @@ import SwiftUI
 /// networking note.
 public struct AboutPaneView: View {
     /// Icon size tracks the user's text-size setting.
-    @ScaledMetric private var iconSize: CGFloat = 40
+    @ScaledMetric private var iconSize: CGFloat = 64
 
     public init() {}
 
@@ -14,9 +15,10 @@ public struct AboutPaneView: View {
         Form {
             Section {
                 HStack(alignment: .top, spacing: OCDesignTokens.Geometry.paddingM) {
-                    Image(systemName: "camera.viewfinder")
-                        .font(.system(size: iconSize))
-                        .foregroundStyle(OCDesignTokens.Color.accentPrimary)
+                    Image(nsImage: appIcon)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: iconSize, height: iconSize)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingS) {
                         Text(OCUIStrings.aboutTitle)
@@ -46,6 +48,14 @@ public struct AboutPaneView: View {
         }
         .formStyle(.grouped)
         .navigationTitle(OCUIStrings.aboutTab)
+    }
+
+    private var appIcon: NSImage {
+        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundleURL.path)
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            return icon
+        }
+        return NSApplication.shared.applicationIconImage ?? icon
     }
 
     private var versionText: String {

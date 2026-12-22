@@ -30,12 +30,17 @@ public struct AnnotatePaneView: View {
                     .foregroundStyle(.secondary)
             }
             Section(OCUIStrings.annotatePaletteSection) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))]) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: OCDesignTokens.Geometry.paddingS)]) {
                     ForEach(model.snapshot.paletteColors.indices, id: \.self) { index in
+                        let slotLabel = String(format: OCUIStrings.annotatePaletteSlot, String(index + 1))
                         ColorPicker(
-                            String(format: OCUIStrings.annotatePaletteSlot, String(index + 1)),
+                            slotLabel,
                             selection: paletteBinding(index: index),
-                            supportsOpacity: true)
+                            supportsOpacity: true
+                        )
+                        .labelsHidden()
+                        .accessibilityLabel(slotLabel)
+                        .help(slotLabel)
                     }
                 }
                 Button(OCUIStrings.annotatePaletteReset) {

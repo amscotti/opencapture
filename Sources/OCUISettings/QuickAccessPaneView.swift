@@ -38,10 +38,16 @@ public struct QuickAccessPaneView: View {
             Section(OCUIStrings.pinSection) {
                 Toggle(OCUIStrings.pinBorder, isOn: pinBorderBinding)
                 Toggle(OCUIStrings.pinShadow, isOn: pinShadowBinding)
-                HStack {
-                    Text(OCUIStrings.pinCorners)
-                    Slider(value: pinCornerBinding, in: 0...24, step: 1)
-                        .accessibilityLabel(OCUIStrings.pinCorners)
+                LabeledContent(OCUIStrings.pinCorners) {
+                    HStack(spacing: OCDesignTokens.Geometry.paddingS) {
+                        Slider(value: pinCornerBinding, in: 0...24, step: 1)
+                            .labelsHidden()
+                            .accessibilityLabel(OCUIStrings.pinCorners)
+                        Text(OCUIStrings.points(model.snapshot.pinAppearance.cornerRadius))
+                            .font(OCDesignTokens.Font.readout)
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 36, alignment: .trailing)
+                    }
                 }
             }
             Section {

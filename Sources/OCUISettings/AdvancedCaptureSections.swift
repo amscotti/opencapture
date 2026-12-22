@@ -1,3 +1,4 @@
+import OCDesign
 import OCSettings
 import SwiftUI
 
@@ -22,8 +23,16 @@ public struct AdvancedCaptureSections: View {
                 Text(OCUIStrings.scrollManual).tag(ScrollCaptureMode.manual)
                 Text(OCUIStrings.scrollAutomatic).tag(ScrollCaptureMode.automatic)
             }
-            Slider(value: scrollSpeedBinding, in: 0.5...4, step: 0.5) {
-                Text(OCUIStrings.scrollSpeed)
+            LabeledContent(OCUIStrings.scrollSpeed) {
+                HStack(spacing: OCDesignTokens.Geometry.paddingS) {
+                    Slider(value: scrollSpeedBinding, in: 0.5...4, step: 0.5)
+                        .labelsHidden()
+                        .accessibilityLabel(OCUIStrings.scrollSpeed)
+                    Text(String(format: "%.1f×", model.snapshot.scrollSpeed))
+                        .font(OCDesignTokens.Font.readout)
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 36, alignment: .trailing)
+                }
             }
             Toggle(OCUIStrings.scrollWarnEnable, isOn: warnEnabledBinding)
             if model.snapshot.scrollWarningLengthPixels != nil {

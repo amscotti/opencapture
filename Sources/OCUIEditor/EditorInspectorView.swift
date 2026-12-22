@@ -109,24 +109,26 @@ public struct EditorInspectorView: View {
                         Text(EditorInspectorBindings.title(for: head)).tag(head)
                     }
                 }
-                Slider(
-                    value: styles.strokeWidth, in: 1...24, step: 1,
-                    label: { Text(EditorStrings.inspectorStrokeWidth) },
-                    minimumValueLabel: { Text("1") },
-                    maximumValueLabel: { Text("24") }, onEditingChanged: { model.gestureActive = $0 })
-                Slider(
-                    value: styles.curve, in: -1...1,
-                    label: { Text(EditorStrings.inspectorCurve) }, onEditingChanged: { model.gestureActive = $0 }
+                inspectorSliderRow(
+                    title: EditorStrings.inspectorStrokeWidth,
+                    value: roundedBinding(styles.strokeWidth),
+                    range: 1...24,
+                    valueText: "\(Int(styles.strokeWidth.wrappedValue.rounded())) pt")
+                inspectorSliderRow(
+                    title: EditorStrings.inspectorCurve,
+                    value: styles.curve,
+                    range: -1...1,
+                    valueText: String(format: "%.2f", styles.curve.wrappedValue)
                 )
                 .disabled(styles.arrowStyle.wrappedValue != .curved || model.selection.isEmpty)
             }
         case .line, .rectangle, .filledRectangle, .ellipse, .pencil:
             Section(EditorStrings.inspectorStyle) {
-                Slider(
-                    value: styles.strokeWidth, in: 1...24, step: 1,
-                    label: { Text(EditorStrings.inspectorStrokeWidth) },
-                    minimumValueLabel: { Text("1") },
-                    maximumValueLabel: { Text("24") }, onEditingChanged: { model.gestureActive = $0 })
+                inspectorSliderRow(
+                    title: EditorStrings.inspectorStrokeWidth,
+                    value: roundedBinding(styles.strokeWidth),
+                    range: 1...24,
+                    valueText: "\(Int(styles.strokeWidth.wrappedValue.rounded())) pt")
             }
         case .text:
             Section(EditorStrings.inspectorStyle) {
@@ -135,11 +137,11 @@ public struct EditorInspectorView: View {
                         Text(TextStyleTitles.title(for: style)).tag(style)
                     }
                 }
-                Slider(
-                    value: styles.fontSize, in: 8...200, step: 1,
-                    label: { Text(EditorStrings.inspectorFontSize) },
-                    minimumValueLabel: { Text("8") },
-                    maximumValueLabel: { Text("200") }, onEditingChanged: { model.gestureActive = $0 })
+                inspectorSliderRow(
+                    title: EditorStrings.inspectorFontSize,
+                    value: roundedBinding(styles.fontSize),
+                    range: 8...200,
+                    valueText: "\(Int(styles.fontSize.wrappedValue.rounded())) pt")
             }
         case .counter:
             Section(EditorStrings.inspectorStyle) {
@@ -148,26 +150,28 @@ public struct EditorInspectorView: View {
                         Text(CounterStyleTitles.title(for: style)).tag(style)
                     }
                 }
-                Slider(
-                    value: styles.fontSize, in: 10...96, step: 1,
-                    label: { Text(EditorStrings.inspectorFontSize) },
-                    minimumValueLabel: { Text("10") },
-                    maximumValueLabel: { Text("96") }, onEditingChanged: { model.gestureActive = $0 })
+                inspectorSliderRow(
+                    title: EditorStrings.inspectorFontSize,
+                    value: roundedBinding(styles.fontSize),
+                    range: 10...96,
+                    valueText: "\(Int(styles.fontSize.wrappedValue.rounded())) pt")
                 CounterNumberRow(model: model)
             }
         case .spotlight:
             Section(EditorStrings.inspectorStyle) {
-                Slider(
-                    value: styles.spotlightDim, in: 0.1...0.9,
-                    label: { Text(EditorStrings.inspectorDim) }, onEditingChanged: { model.gestureActive = $0 })
+                inspectorSliderRow(
+                    title: EditorStrings.inspectorDim,
+                    value: styles.spotlightDim,
+                    range: 0.1...0.9,
+                    valueText: "\(Int((styles.spotlightDim.wrappedValue * 100).rounded()))%")
             }
         case .pixelate, .blur:
             Section(EditorStrings.inspectorStyle) {
-                Slider(
-                    value: styles.intensity, in: 2...64, step: 1,
-                    label: { Text(EditorStrings.inspectorIntensity) },
-                    minimumValueLabel: { Text("2") },
-                    maximumValueLabel: { Text("64") }, onEditingChanged: { model.gestureActive = $0 })
+                inspectorSliderRow(
+                    title: EditorStrings.inspectorIntensity,
+                    value: roundedBinding(styles.intensity),
+                    range: 2...64,
+                    valueText: "\(Int(styles.intensity.wrappedValue.rounded()))")
                 Text(EditorStrings.obscureHonestyNote)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -183,25 +187,76 @@ public struct EditorInspectorView: View {
         }
     }
 
+    private func inspectorSliderRow(
+        title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        valueText: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingXS) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(valueText)
+                    .font(OCDesignTokens.Font.readout)
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: value, in: range, onEditingChanged: { model.gestureActive = $0 })
+                .labelsHidden()
+                .accessibilityLabel(title)
+        }
+    }
+
+    private func roundedBinding(_ binding: Binding<Double>) -> Binding<Double> {
+        Binding(
+            get: { binding.wrappedValue },
+            set: { binding.wrappedValue = $0.rounded() })
+    }
+
     private var arrangeSection: some View {
         Section(EditorStrings.inspectorArrange) {
-            VStack(alignment: .leading, spacing: OCDesignTokens.Geometry.paddingS) {
-                Button(EditorStrings.inspectorBringFront) {
-                    model.moveSelectionZ(.front)
+            let disabled = model.selection.isEmpty
+            Grid(horizontalSpacing: OCDesignTokens.Geometry.paddingS, verticalSpacing: OCDesignTokens.Geometry.paddingS)
+            {
+                GridRow {
+                    arrangeButton(EditorStrings.inspectorBringFront, disabled: disabled) {
+                        model.moveSelectionZ(.front)
+                    }
+                    arrangeButton(EditorStrings.inspectorSendBack, disabled: disabled) {
+                        model.moveSelectionZ(.back)
+                    }
                 }
-                Button(EditorStrings.inspectorSendBack) {
-                    model.moveSelectionZ(.back)
-                }
-                Button(EditorStrings.inspectorForward) {
-                    model.moveSelectionZ(.forward)
-                }
-                Button(EditorStrings.inspectorBackward) {
-                    model.moveSelectionZ(.backward)
+                GridRow {
+                    arrangeButton(EditorStrings.inspectorForward, disabled: disabled) {
+                        model.moveSelectionZ(.forward)
+                    }
+                    arrangeButton(EditorStrings.inspectorBackward, disabled: disabled) {
+                        model.moveSelectionZ(.backward)
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(disabled)
         }
-        .disabled(model.selection.isEmpty)
+    }
+
+    private func arrangeButton(
+        _ title: String,
+        disabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(OCDesignTokens.Font.caption.weight(.medium))
+                .foregroundStyle(disabled ? Color.secondary : Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .tint(.primary)
+        .accessibilityLabel(title)
+        .help(title)
     }
 
     /// Applies the picked preset, then resets to the prompt row so the

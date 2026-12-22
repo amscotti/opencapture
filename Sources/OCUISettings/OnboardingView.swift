@@ -167,9 +167,7 @@ public struct PermissionCardView: View {
                     .buttonStyle(.link)
             case .requestNeeded, .unknown:
                 HStack(spacing: OCDesignTokens.Geometry.paddingS) {
-                    Button(OCUIStrings.grantAccess, action: onGrant)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                    GrantAccessButton(isPrimary: PermissionCardText.isRequired(for: kind), action: onGrant)
                     Button(OCUIStrings.openSystemSettings, action: onOpenSettings)
                         .buttonStyle(.link)
                         .controlSize(.small)
@@ -177,7 +175,14 @@ public struct PermissionCardView: View {
             }
         }
         .padding(OCDesignTokens.Geometry.paddingM)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusM))
+        .background(
+            Color(nsColor: .controlBackgroundColor),
+            in: RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusM)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: OCDesignTokens.Geometry.radiusM)
+                .strokeBorder(.separator.opacity(0.65), lineWidth: 0.75)
+        )
         .accessibilityElement(children: .contain)
     }
 }

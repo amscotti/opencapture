@@ -33,7 +33,13 @@ public struct GeneralPaneView: View {
                 Text(OCUIStrings.dataHelp)
                     .font(OCDesignTokens.Font.caption)
                     .foregroundStyle(.secondary)
-                HStack {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.adaptive(minimum: 110), alignment: .leading)
+                    ],
+                    alignment: .leading,
+                    spacing: OCDesignTokens.Geometry.paddingS
+                ) {
                     revealButton(title: OCUIStrings.revealHistory, url: OCPaths.default().history)
                     revealButton(title: OCUIStrings.revealProjects, url: OCPaths.default().projects)
                     revealButton(title: OCUIStrings.revealPins, url: OCPaths.default().pins)

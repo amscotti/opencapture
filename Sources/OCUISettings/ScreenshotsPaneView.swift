@@ -23,11 +23,27 @@ public struct ScreenshotsPaneView: View {
                     }
                 }
                 .help(OCUIStrings.imageFormatHelp)
-                Slider(value: jpegBinding, in: 0.1...1, step: 0.05) {
-                    Text(OCUIStrings.jpegQuality)
+                LabeledContent(OCUIStrings.jpegQuality) {
+                    HStack(spacing: OCDesignTokens.Geometry.paddingS) {
+                        Slider(value: jpegBinding, in: 0.1...1, step: 0.05)
+                            .labelsHidden()
+                            .accessibilityLabel(OCUIStrings.jpegQuality)
+                        Text("\(Int((model.snapshot.jpegQuality * 100).rounded()))%")
+                            .font(OCDesignTokens.Font.readout)
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 36, alignment: .trailing)
+                    }
                 }
-                Slider(value: heicBinding, in: 0.1...1, step: 0.05) {
-                    Text(OCUIStrings.heicQuality)
+                LabeledContent(OCUIStrings.heicQuality) {
+                    HStack(spacing: OCDesignTokens.Geometry.paddingS) {
+                        Slider(value: heicBinding, in: 0.1...1, step: 0.05)
+                            .labelsHidden()
+                            .accessibilityLabel(OCUIStrings.heicQuality)
+                        Text("\(Int((model.snapshot.heicQuality * 100).rounded()))%")
+                            .font(OCDesignTokens.Font.readout)
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 36, alignment: .trailing)
+                    }
                 }
             }
             Section {
@@ -44,12 +60,20 @@ public struct ScreenshotsPaneView: View {
                 Toggle(OCUIStrings.cropNotch, isOn: notchBinding)
                 Toggle(OCUIStrings.freezeScreen, isOn: freezeBinding)
                     .help(OCUIStrings.freezeScreenHelp)
-                Slider(
-                    value: dimBinding,
-                    in: OCDesignTokens.Color.overlayDimOpacityMin...OCDesignTokens.Color.overlayDimOpacityMax,
-                    step: 0.05
-                ) {
-                    Text(OCUIStrings.dimOverlay)
+                LabeledContent(OCUIStrings.dimOverlay) {
+                    HStack(spacing: OCDesignTokens.Geometry.paddingS) {
+                        Slider(
+                            value: dimBinding,
+                            in: OCDesignTokens.Color.overlayDimOpacityMin...OCDesignTokens.Color.overlayDimOpacityMax,
+                            step: 0.05
+                        )
+                        .labelsHidden()
+                        .accessibilityLabel(OCUIStrings.dimOverlay)
+                        Text("\(Int((model.snapshot.overlayDimOpacity * 100).rounded()))%")
+                            .font(OCDesignTokens.Font.readout)
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 36, alignment: .trailing)
+                    }
                 }
             }
             Section(OCUIStrings.saveSection) {
@@ -120,8 +144,16 @@ public struct ScreenshotsPaneView: View {
                         model.chooseCustomBackground()
                     }
                 }
-                Slider(value: paddingBinding, in: 0...160, step: 1) {
-                    Text(OCUIStrings.framingPadding)
+                LabeledContent(OCUIStrings.framingPadding) {
+                    HStack(spacing: OCDesignTokens.Geometry.paddingS) {
+                        Slider(value: paddingBinding, in: 0...160, step: 1)
+                            .labelsHidden()
+                            .accessibilityLabel(OCUIStrings.framingPadding)
+                        Text(OCUIStrings.points(model.snapshot.windowFraming.padding))
+                            .font(OCDesignTokens.Font.readout)
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 42, alignment: .trailing)
+                    }
                 }
             }
             Section {

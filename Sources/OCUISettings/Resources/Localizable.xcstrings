@@ -3131,6 +3131,16 @@
         }
       }
     },
+    "prefs.search.empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching settings"
+          }
+        }
+      }
+    },
     "prefs.search.placeholder": {
       "localizations": {
         "en": {
@@ -3717,6 +3727,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Settings"
+          }
+        }
+      }
+    },
+    "prefs.value.points": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pt"
           }
         }
       }

@@ -21,6 +21,9 @@ final class OnboardingWindowController: NSWindowController {
     func show() {
         window?.center()
         showWindow(nil)
+        // Prevent AppKit from placing an initial focus ring on the first
+        // toolbar button (Refresh Status) when opening Welcome.
+        window?.makeFirstResponder(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
 }

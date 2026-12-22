@@ -6,11 +6,11 @@ extension OCUIStrings {
     /// Every key the UI resolves. Tests assert each exists in the catalog.
     public static var allKeys: [String] {
         [
-            "prefs.title", "prefs.search.placeholder", "prefs.search.reservedHelp",
+            "prefs.title", "prefs.search.placeholder", "prefs.search.empty", "prefs.search.reservedHelp",
             "prefs.tab.general", "prefs.tab.screenshots", "prefs.tab.recording",
             "prefs.tab.annotate", "prefs.tab.background", "prefs.tab.quickAccess",
             "prefs.tab.shortcuts", "prefs.tab.history", "prefs.tab.advanced",
-            "prefs.tab.about", "prefs.resetPane",
+            "prefs.tab.about", "prefs.resetPane", "prefs.value.points",
             "prefs.screenshots.title", "prefs.screenshots.format", "prefs.screenshots.formatHelp",
             "prefs.screenshots.jpegQuality", "prefs.screenshots.heicQuality",
             "prefs.screenshots.cursor", "prefs.screenshots.retina", "prefs.screenshots.retina.native",
