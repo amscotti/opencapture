@@ -6,6 +6,7 @@ import Foundation
 import ImageIO
 import OCCore
 import OCExport
+import TestSupport
 import Testing
 import UniformTypeIdentifiers
 
@@ -186,38 +187,40 @@ import UniformTypeIdentifiers
     }
 
     @Test func studioCreateRenderAndExportRoundTrip() async throws {
-        let workspace = try TempWorkspace(prefix: "mcp-studio-test")
-        defer { workspace.cleanup() }
-        let policy = PathPolicy(config: MCPConfig(allowedWriteDirs: [workspace.directory]))
+        try await EncoderGate.run {
+            let workspace = try TempWorkspace(prefix: "mcp-studio-test")
+            defer { workspace.cleanup() }
+            let policy = PathPolicy(config: MCPConfig(allowedWriteDirs: [workspace.directory]))
 
-        let movieURL = workspace.fileURL(named: "input.mp4")
-        let projectURL = workspace.fileURL(named: "studio.ocproj")
-        let frameURL = workspace.fileURL(named: "frame.png")
-        let exportedURL = workspace.fileURL(named: "output.mp4")
-        try await Self.makeShortMP4(url: movieURL)
+            let movieURL = workspace.fileURL(named: "input.mp4")
+            let projectURL = workspace.fileURL(named: "studio.ocproj")
+            let frameURL = workspace.fileURL(named: "frame.png")
+            let exportedURL = workspace.fileURL(named: "output.mp4")
+            try await Self.makeShortMP4(url: movieURL)
 
-        let createResult = try await StudioCreateProjectTool(policy: policy).call(arguments: [
-            "sourcePath": .string(movieURL.path),
-            "outputProjectPath": .string(projectURL.path),
-        ])
-        #expect(!createResult.isError)
-        #expect(FileManager.default.fileExists(atPath: projectURL.path))
-
-        let renderResult = try await StudioRenderFrameTool(policy: policy).call(arguments: [
-            "projectPath": .string(projectURL.path),
-            "timelineSeconds": .number(0.1),
-            "outputPath": .string(frameURL.path),
-        ])
-        #expect(!renderResult.isError)
-        #expect(FileManager.default.fileExists(atPath: frameURL.path))
-
-        let exportResult = try await StudioExportVideoTool(policy: policy, logger: MCPLogger(handle: nil)).call(
-            arguments: [
-                "projectPath": .string(projectURL.path),
-                "outputPath": .string(exportedURL.path),
-                "presetId": .string("source-size"),
+            let createResult = try await StudioCreateProjectTool(policy: policy).call(arguments: [
+                "sourcePath": .string(movieURL.path),
+                "outputProjectPath": .string(projectURL.path),
             ])
-        #expect(!exportResult.isError)
-        #expect(FileManager.default.fileExists(atPath: exportedURL.path))
+            #expect(!createResult.isError)
+            #expect(FileManager.default.fileExists(atPath: projectURL.path))
+
+            let renderResult = try await StudioRenderFrameTool(policy: policy).call(arguments: [
+                "projectPath": .string(projectURL.path),
+                "timelineSeconds": .number(0.1),
+                "outputPath": .string(frameURL.path),
+            ])
+            #expect(!renderResult.isError)
+            #expect(FileManager.default.fileExists(atPath: frameURL.path))
+
+            let exportResult = try await StudioExportVideoTool(policy: policy, logger: MCPLogger(handle: nil)).call(
+                arguments: [
+                    "projectPath": .string(projectURL.path),
+                    "outputPath": .string(exportedURL.path),
+                    "presetId": .string("source-size"),
+                ])
+            #expect(!exportResult.isError)
+            #expect(FileManager.default.fileExists(atPath: exportedURL.path))
+        }
     }
 }

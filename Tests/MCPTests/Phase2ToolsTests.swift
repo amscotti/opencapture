@@ -6,6 +6,7 @@ import ImageIO
 import OCBackground
 import OCCore
 import OCExport
+import TestSupport
 import Testing
 import UniformTypeIdentifiers
 
@@ -274,6 +275,12 @@ import UniformTypeIdentifiers
     }
 
     @Test func studioPresetsInspectUpdateAndRenderExportRoundTrip() async throws {
+        try await EncoderGate.run {
+            try await Self.runStudioPresetsInspectUpdateAndRenderExportRoundTrip()
+        }
+    }
+
+    private static func runStudioPresetsInspectUpdateAndRenderExportRoundTrip() async throws {
         let workspace = try TempWorkspace(prefix: "mcp-phase2-studio")
         defer { workspace.cleanup() }
         let policy = PathPolicy(config: MCPConfig(allowedWriteDirs: [workspace.directory]))
