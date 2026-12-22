@@ -25,6 +25,17 @@ final class AudioReaderPool: @unchecked Sendable {
     private var cursors: [URL: AudioReaderCursor] = [:]
     private var tracklessURLs: Set<URL> = []
 
+    deinit {
+        cancelAll()
+    }
+
+    func cancelAll() {
+        for cursor in cursors.values where cursor.reader.status == .reading {
+            cursor.reader.cancelReading()
+        }
+        cursors.removeAll()
+    }
+
     func readPCM(url: URL, at offset: Double, seconds: Double) async throws -> [(Float, Float)] {
         let want = max(Int((seconds * AudioMixer.sampleRate).rounded()), 0)
         guard want > 0, !tracklessURLs.contains(url) else {

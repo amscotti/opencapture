@@ -30,6 +30,10 @@ extension StudioRenderer {
         let copyBlurFrames = document.blur.intensity > 0 && document.blur.maxSamples > 1
         let sources = try await openSources(
             revision: revision, document: document, copyFrames: copyBlurFrames)
+        defer {
+            sources.screen.cancel()
+            sources.camera?.cancel()
+        }
         var canvas = StudioExportSizing.canvasSize(
             preset: preset, sourceWidth: document.source.width, sourceHeight: document.source.height)
         if case .none = preset.fit, duration > 0 {

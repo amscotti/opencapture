@@ -99,11 +99,11 @@ final class StudioDocumentController {
         do {
             journal = try loaded.loadJournal()
         } catch let error as OCError {
-            cleanupTemporaryOrUnsaved(loaded.packageURL)
+            cleanupUnsaved(loaded.packageURL)
             onOpenError?(error)
             return
         } catch {
-            cleanupTemporaryOrUnsaved(loaded.packageURL)
+            cleanupUnsaved(loaded.packageURL)
             onOpenError?(OCError(code: .projectCorrupt))
             return
         }
@@ -117,7 +117,7 @@ final class StudioDocumentController {
         controller.onClose = { [weak self] in
             guard let self else { return }
             _ = self.windows.removeValue(forKey: key)
-            self.cleanupTemporaryOrUnsaved(loaded.packageURL)
+            self.cleanupUnsaved(loaded.packageURL)
         }
         wire(model: model, controller: controller, packageURL: loaded.packageURL)
         // Flat imports probe for a mixed audio track asynchronously;
@@ -210,11 +210,8 @@ final class StudioDocumentController {
         return candidate
     }
 
-    private func cleanupTemporaryOrUnsaved(_ packageURL: URL) {
-        let tempRoot = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
-        let isTemporary = packageURL.resolvingSymlinksInPath().path.hasPrefix(tempRoot)
-        let wasUnsaved = unsavedWorkspaces.remove(packageURL.path) != nil
-        if wasUnsaved || isTemporary {
+    private func cleanupUnsaved(_ packageURL: URL) {
+        if unsavedWorkspaces.remove(packageURL.path) != nil {
             try? FileManager.default.removeItem(at: packageURL)
         }
     }

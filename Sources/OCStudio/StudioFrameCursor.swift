@@ -86,6 +86,22 @@ final class VideoFrameCursor: @unchecked Sendable {
         }
     }
 
+    deinit {
+        cancel()
+    }
+
+    func cancel() {
+        lock.withLock {
+            if reader.status == .reading {
+                reader.cancelReading()
+            }
+            heldBuffer = nil
+            heldImage = nil
+            nextSample = nil
+            nextTime = nil
+        }
+    }
+
     private func store(sample: CMSampleBuffer?, stamp: Double) {
         let buffer = sample.flatMap(CMSampleBufferGetImageBuffer)
         lock.withLock {
