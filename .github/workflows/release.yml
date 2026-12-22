@@ -1,0 +1,127 @@
+# OpenCapture Release (CD).
+# Trigger model (single, collision-free):
+#   - Publish a GitHub Release (e.g. tag `v0.9.1`) to build and attach assets.
+#   - Run `workflow_dispatch` to dry-run packaging and upload workflow artifacts.
+# Releases are ad-hoc signed by default (unnotarized). To enable Developer ID
+# signing/notarization later, configure repository secrets:
+#   APPLE_SIGN_IDENTITY, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
+# (and import the Developer ID certificate into a temporary keychain).
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version override (e.g. 0.9.1); defaults to project.yml MARKETING_VERSION"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Select Xcode (prefer pinned version, fallback to installed 26.x)
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          source Tools/expected-versions.env
+          ls /Applications/ | grep -i xcode || true
+          PREFERRED="/Applications/Xcode_${EXPECTED_XCODE_VERSION}.app/Contents/Developer"
+          if [[ -d "$PREFERRED" ]]; then
+            SELECTED="$PREFERRED"
+          else
+            FALLBACK="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -1 || true)"
+            if [[ -z "$FALLBACK" && -d /Applications/Xcode.app ]]; then
+              FALLBACK="/Applications/Xcode.app"
+            fi
+            if [[ -z "$FALLBACK" ]]; then
+              echo "FAIL: no suitable Xcode 26.x found on this runner" >&2
+              exit 1
+            fi
+            echo "::warning::Pinned Xcode ${EXPECTED_XCODE_VERSION} absent; falling back to ${FALLBACK}"
+            SELECTED="${FALLBACK}/Contents/Developer"
+          fi
+          sudo xcode-select -s "$SELECTED"
+          xcodebuild -version
+          xcrun swift --version
+
+      - name: Install tools
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        with:
+          install: true
+
+      - name: Determine release version
+        id: meta
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$TAG_NAME" ]]; then
+            VERSION="${TAG_NAME#v}"
+          elif [[ -n "$INPUT_VERSION" ]]; then
+            VERSION="${INPUT_VERSION#v}"
+          else
+            VERSION="$(grep -m1 'MARKETING_VERSION' project.yml | sed -n 's/.*: //p' | tr -d ' "')"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building release version: ${VERSION}"
+
+      - name: Build, sign, package (.zip + .dmg + mcp), and verify checksums
+        env:
+          OC_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY || '-' }}
+          OC_APPLE_ID: ${{ secrets.APPLE_ID || '' }}
+          OC_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || '' }}
+          OC_APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          Tools/release-build.sh \
+            --version "${{ steps.meta.outputs.version }}" \
+            --dmg \
+            --with-mcp
+          (
+            cd build/release
+            shasum -a 256 -c SHA256SUMS.txt
+          )
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: opencapture-release-${{ steps.meta.outputs.version }}-arm64
+          path: |
+            build/release/OpenCapture-*.zip
+            build/release/OpenCapture-*.dmg
+            build/release/opencapture-mcp-*.zip
+            build/release/SHA256SUMS.txt
+            build/release/OpenCapture-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach assets to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" \
+            build/release/OpenCapture-*.zip \
+            build/release/OpenCapture-*.dmg \
+            build/release/opencapture-mcp-*.zip \
+            build/release/SHA256SUMS.txt \
+            build/release/OpenCapture-*.zip.sha256 \
+            --clobber

@@ -51,7 +51,7 @@ echo "launched: $APP_PATH"
 
 [tasks.format]
 description = "Apply Apple swift-format to all Swift sources"
-run = "xcrun swift-format format --in-place --recursive App Sources Tests Tools/Benchmark Tools/generate-app-icon.swift Package.swift"
+run = "xcrun swift-format format --in-place --recursive App Sources Tests Tools/Benchmark Tools/MCP Tools/generate-app-icon.swift Package.swift"
 
 [tasks.lint]
 description = "SwiftLint plus swift-format lint --strict (non-overlapping rules)"
@@ -59,7 +59,7 @@ run = """
 set -euo pipefail
 status=0
 swiftlint lint --strict || status=$?
-xcrun swift-format lint --strict --recursive App Sources Tests Tools/Benchmark Tools/generate-app-icon.swift Package.swift || status=$?
+xcrun swift-format lint --strict --recursive App Sources Tests Tools/Benchmark Tools/MCP Tools/generate-app-icon.swift Package.swift || status=$?
 exit "$status"
 """
 
