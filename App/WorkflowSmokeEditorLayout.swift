@@ -27,18 +27,36 @@
             var measurements: [String] = []
             for (appearance, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 window.appearance = NSAppearance(named: appearance)
-                for size in [NSSize(width: 960, height: 640), NSSize(width: 1400, height: 900)] {
+                for requested in [NSSize(width: 960, height: 640), NSSize(width: 1400, height: 900)] {
+                    let size = clampedContentSize(requested, for: window)
                     window.setContentSize(size)
                     await settle()
                     let state = try await editorSidebarStates(
                         window: window, size: size, label: label, resultDir: resultDir)
                     passed = passed && state.passed
-                    measurements.append(state.details)
+                    let clampNote =
+                        size == requested
+                        ? ""
+                        : " (clamped from \(Int(requested.width))x\(Int(requested.height)))"
+                    measurements.append(state.details + clampNote)
                 }
             }
             return CaseRecord(
                 name: "ANN-01 canvas-first-editor-layout", passed: passed, details: measurements.joined(separator: "; ")
             )
+        }
+
+        private static func clampedContentSize(_ requested: NSSize, for window: NSWindow) -> NSSize {
+            guard let visible = (window.screen ?? NSScreen.main)?.visibleFrame else {
+                return requested
+            }
+            let maxContent = window.contentRect(forFrameRect: visible).size
+            guard requested.width > maxContent.width || requested.height > maxContent.height else {
+                return requested
+            }
+            return NSSize(
+                width: min(requested.width, maxContent.width.rounded(.down)),
+                height: min(requested.height, maxContent.height.rounded(.down)))
         }
 
         private static func editorSidebarStates(
