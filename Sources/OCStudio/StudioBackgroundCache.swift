@@ -64,7 +64,7 @@ final class BackgroundLayerCache: @unchecked Sendable {
     }
 
     var isEmpty: Bool {
-        count == 0
+        lock.withLock { entries.isEmpty }
     }
 
     func removeAll() {
