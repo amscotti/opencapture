@@ -35,6 +35,12 @@ OpenCapture lives in your menu bar and stays out of the way until you need it. T
 - Editable `.ocproj` project packages — annotations, original assets, overlays, and background state reopen exactly as you left them; flattened PNG/JPEG/HEIC exports strip metadata and bake redactions permanently.
 - Deep undo/redo integrated with the standard macOS Edit menu, plus reusable style and background presets.
 
+![OpenCapture Annotation Editor in dark mode with numbered counters, curved arrow, marker note, secret redaction, and gradient background](docs/assets/editor-action-dark.png)
+*Annotation Editor (dark mode): numbered counters, curved arrow, marker callout, pixelated secret redaction, and styled gradient background.*
+
+![OpenCapture Annotation Editor in light mode with the same non-destructive project](docs/assets/editor-action-light.png)
+*Annotation Editor (light mode): full native toolbar and inspector over the same editable `.ocproj` project.*
+
 ### Act & Organize
 
 - A Quick Access Overlay card after every capture: copy, save, annotate, pin, trim, open in Studio, drag-and-drop directly into other apps, or trash in one click — with keyboard shortcuts, overflow stacking, and restore-last-closed.
@@ -52,6 +58,9 @@ OpenCapture lives in your menu bar and stays out of the way until you need it. T
   - Styled procedural or **custom image backgrounds**, per-track audio mixing, **toggleable preview Guides**, landscape/square/vertical export presets, and fast-start MP4 export.
 
 ![OpenCapture Studio non-destructive video editor](docs/assets/studio-hero.png)
+
+![OpenCapture Studio showing 2x segment speed, gradient background controls, and preview guides](docs/assets/studio-action.png)
+*Studio video editor: per-segment `2×` playback speed on the timeline, gradient background padding/corner-radius/shadow controls, and toggleable preview Guides.*
 
 ### Automate & Customize
 
