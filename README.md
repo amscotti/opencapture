@@ -109,7 +109,7 @@ Open **Claude → Settings → Developer → Edit Config** (`~/Library/Applicati
 }
 ```
 
-Append `--allow-read-dir <abs-path>`, `--allow-history`, `--allow-capture`, or `--allow-open-app` only when needed. See [Tools/MCP/README.md](Tools/MCP/README.md) for manual TOML config, the complete tool reference, CLI flags, and security boundaries.
+Append `--allow-read-dir <abs-path>`, `--allow-history`, `--allow-capture`, or `--allow-open-app` only when needed. See [Tools/MCP/README.md](Tools/MCP/README.md) for manual TOML config, the complete tool reference, CLI flags, and security boundaries, and [Tools/MCP/SKILL.md](Tools/MCP/SKILL.md) for a concise agent skill mapping capabilities to exact MCP tools vs UI-only features.
 
 Everything above runs locally on your Mac. See the [user guide](docs/guide/README.md) for the full tour, including permissions and troubleshooting.
 

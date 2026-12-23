@@ -2,6 +2,8 @@
 
 Standalone, local-only, zero-network Model Context Protocol (MCP) server exposing OpenCapture's headless SwiftPM engines over newline-delimited JSON-RPC 2.0 on `stdin`/`stdout`.
 
+For a concise agent-facing mapping of capabilities to exact MCP tools vs UI-only features, see [SKILL.md](SKILL.md).
+
 ## Build & Binary Locations
 
 ```bash
