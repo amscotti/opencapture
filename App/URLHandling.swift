@@ -92,7 +92,11 @@ extension AppDelegate {
     @MainActor
     private func executeURLAnnotate(file: URLLocalFile?, clipboard: Bool) async {
         if let file {
-            await editorDocuments.open(urls: [file.url])
+            if StudioStore.isStudioProject(url: file.url) {
+                await studioDocuments.open(urls: [file.url])
+            } else {
+                await editorDocuments.open(urls: [file.url])
+            }
         } else if clipboard {
             if !editorDocuments.openClipboardImage(), !editorDocuments.openClipboardMovie() {
                 AlertPresenter.show(

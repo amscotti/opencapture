@@ -12,12 +12,14 @@ import OCUIEditor
 import OCUIHistory
 import OCUIOverlay
 import OCUISettings
+import SwiftUI
 
 /// Composition root: owns the status item, menus, services, and command
 /// wiring. Only explicitly opened windows (Settings, onboarding) ever
 /// activate the app.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingController: OnboardingWindowController?
+    private var settingsWindow: NSWindow?
     let commands = CommandCenter.standard()
     private var settingsWatcher: Task<Void, Never>?
     var setupTask: Task<Void, Never>?
@@ -340,12 +342,21 @@ extension AppDelegate {
     // MARK: - Windows
 
     func openSettings() {
-        // Installed dynamically by the SwiftUI Settings scene; no static
-        // declaration exists, so the selector is built from a string.
-        let selector = NSSelectorFromString("showSettingsWindow:")
-        if !NSApplication.shared.sendAction(selector, to: nil, from: nil) {
-            OCLog.app.error("Settings scene did not accept showSettingsWindow:")
+        // Host PreferencesRootView directly in an AppKit window so menu-bar
+        // launches, onboarding, hotkeys, and `opencapture://settings` always
+        // open the window reliably across macOS 14–26 (where SwiftUI's
+        // `showSettingsWindow:` selector may return true or fail silently).
+        if settingsWindow == nil {
+            let host = NSHostingController(rootView: PreferencesRootView(model: viewModel))
+            let window = NSWindow(contentViewController: host)
+            window.title = "OpenCapture Settings"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.setContentSize(NSSize(width: 760, height: 660))
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
         }
+        settingsWindow?.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
 

@@ -290,19 +290,24 @@ public struct StudioTimelineView: View {
                 let isSelected = model.selectedCalloutID == callout.id
                 let barColor = Color(
                     red: callout.color.red, green: callout.color.green, blue: callout.color.blue)
+                let barLuminance =
+                    0.2126 * callout.color.red + 0.7152 * callout.color.green + 0.0722 * callout.color.blue
+                let isLightBar = barLuminance > 0.62
                 RoundedRectangle(cornerRadius: 3)
-                    .fill(barColor.opacity(isSelected ? 0.85 : 0.62))
+                    .fill(barColor.opacity(isSelected ? 0.92 : 0.78))
                     .overlay(
                         RoundedRectangle(cornerRadius: 3)
                             .strokeBorder(
-                                isSelected ? Color.primary : barColor.opacity(0.95),
+                                isSelected
+                                    ? Color.primary
+                                    : (isLightBar ? Color.black.opacity(0.28) : barColor.opacity(0.95)),
                                 lineWidth: isSelected ? 1.5 : 0.75)
                     )
                     .overlay(alignment: .leading) {
                         if barWidth >= 32 {
                             Text(calloutBarLabel(callout))
                                 .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(isLightBar ? Color(white: 0.08) : .white)
                                 .lineLimit(1)
                                 .padding(.horizontal, 4)
                         }
