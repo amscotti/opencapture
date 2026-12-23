@@ -146,11 +146,11 @@ public enum CalloutDrawing {
     }
 
     private static func drawBox(_ item: CalloutDrawItem, in context: CGContext, frameSize: CGSize) {
-        let p0 = point(item.startX, item.startY, in: frameSize)
-        let p1 = point(item.endX, item.endY, in: frameSize)
+        let startPoint = point(item.startX, item.startY, in: frameSize)
+        let endPoint = point(item.endX, item.endY, in: frameSize)
         let rect = CGRect(
-            x: min(p0.x, p1.x), y: min(p0.y, p1.y),
-            width: max(abs(p1.x - p0.x), 2), height: max(abs(p1.y - p0.y), 2))
+            x: min(startPoint.x, endPoint.x), y: min(startPoint.y, endPoint.y),
+            width: max(abs(endPoint.x - startPoint.x), 2), height: max(abs(endPoint.y - startPoint.y), 2))
         let radius = CGFloat(min(max(item.cornerRadius, 0), min(rect.width, rect.height) / 2))
         let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
         if item.backgroundOpacity > 0.001 {
@@ -176,9 +176,9 @@ public enum CalloutDrawing {
     private static func drawArrow(_ item: CalloutDrawItem, in context: CGContext, frameSize: CGSize) {
         let start = point(item.startX, item.startY, in: frameSize)
         let end = point(item.endX, item.endY, in: frameSize)
-        let dx = end.x - start.x
-        let dy = end.y - start.y
-        let length = hypot(dx, dy)
+        let deltaX = end.x - start.x
+        let deltaY = end.y - start.y
+        let length = hypot(deltaX, deltaY)
         guard length > 2 else {
             return
         }
@@ -189,24 +189,24 @@ public enum CalloutDrawing {
         if item.curved {
             let mid = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
             let bend = min(length * 0.22, max(frameSize.width, frameSize.height) * 0.12)
-            let nx = -dy / length
-            let ny = dx / length
-            control = CGPoint(x: mid.x + nx * bend, y: mid.y + ny * bend)
+            let normalX = -deltaY / length
+            let normalY = deltaX / length
+            control = CGPoint(x: mid.x + normalX * bend, y: mid.y + normalY * bend)
         } else {
             control = nil
         }
 
         let tangentSource = control ?? start
-        let tx = end.x - tangentSource.x
-        let ty = end.y - tangentSource.y
-        let tLen = max(hypot(tx, ty), 0.001)
-        let ux = tx / tLen
-        let uy = ty / tLen
-        let px = -uy
-        let py = ux
+        let tangentX = end.x - tangentSource.x
+        let tangentY = end.y - tangentSource.y
+        let tangentLength = max(hypot(tangentX, tangentY), 0.001)
+        let unitX = tangentX / tangentLength
+        let unitY = tangentY / tangentLength
+        let perpX = -unitY
+        let perpY = unitX
         let shaftEnd = CGPoint(
-            x: end.x - ux * min(headLength * 0.65, length * 0.5),
-            y: end.y - uy * min(headLength * 0.65, length * 0.5))
+            x: end.x - unitX * min(headLength * 0.65, length * 0.5),
+            y: end.y - unitY * min(headLength * 0.65, length * 0.5))
 
         context.setShadow(
             offset: CGSize(width: 0, height: max(lineWidth * 0.4, 1.5)),
@@ -227,9 +227,9 @@ public enum CalloutDrawing {
         }
         context.strokePath()
 
-        let base = CGPoint(x: end.x - ux * headLength, y: end.y - uy * headLength)
-        let wing1 = CGPoint(x: base.x + px * (headWidth / 2), y: base.y + py * (headWidth / 2))
-        let wing2 = CGPoint(x: base.x - px * (headWidth / 2), y: base.y - py * (headWidth / 2))
+        let base = CGPoint(x: end.x - unitX * headLength, y: end.y - unitY * headLength)
+        let wing1 = CGPoint(x: base.x + perpX * (headWidth / 2), y: base.y + perpY * (headWidth / 2))
+        let wing2 = CGPoint(x: base.x - perpX * (headWidth / 2), y: base.y - perpY * (headWidth / 2))
         context.beginPath()
         context.move(to: end)
         context.addLine(to: wing1)
@@ -320,7 +320,7 @@ public enum CalloutDrawing {
         context.restoreGState()
     }
 
-    private static func point(_ nx: Double, _ ny: Double, in frameSize: CGSize) -> CGPoint {
-        CGPoint(x: CGFloat(nx) * frameSize.width, y: CGFloat(ny) * frameSize.height)
+    private static func point(_ normX: Double, _ normY: Double, in frameSize: CGSize) -> CGPoint {
+        CGPoint(x: CGFloat(normX) * frameSize.width, y: CGFloat(normY) * frameSize.height)
     }
 }

@@ -228,51 +228,61 @@ extension SessionController {
         }
         let snapshot = await settings.current()
         for bundleURL in survivors {
-            do {
-                let manifest = try SourceBundleReader.loadManifest(bundleURL: bundleURL)
-                let decisions = FlattenedDecisions(
-                    cursor: snapshot.recording.cursorMode,
-                    clicks: snapshot.recording.clickEnabled ? snapshot.recording.clickStyle : nil,
-                    keysVisible: snapshot.recording.keyDisplayEnabled,
-                    keysShortcutsOnly: snapshot.recording.keyDisplayMode == .modifiersOnly,
-                    keyTheme: snapshot.recording.keyDisplayTheme,
-                    camera: manifest.hasCameraTrack ? CameraEditDecision() : nil)
-                let stagedOutput = paths.recordingsTemp.appendingPathComponent(
-                    "\(UUID().uuidString).flattened.mp4")
-                try await FlattenedExporter.export(
-                    bundleURL: bundleURL, decisions: decisions, outputURL: stagedOutput)
-                var info = try await MovieProbe.probe(url: stagedOutput)
-                info.hasMicAudio = manifest.hasMicTrack
-                info.hasSystemAudio = manifest.hasSystemTrack
-                info.hasCameraTrack = manifest.hasCameraTrack
-                let retain = snapshot.recording.retainEditableSources && snapshot.historyRetention != .off
-                let committedBundle: URL?
-                if retain {
-                    committedBundle = try await RecordingReconciler.commitRecoveredBundle(
-                        at: bundleURL, retainedRoot: paths.sources)
-                } else {
-                    try? FileManager.default.removeItem(at: bundleURL)
-                    committedBundle = nil
-                }
-                let finished = FinishedRecording(
-                    bundleURL: committedBundle, flattenedStagedURL: stagedOutput, info: info,
-                    flavor: .mp4, duration: manifest.outputDuration,
-                    droppedVideo: manifest.droppedVideoFrames,
-                    droppedAudio: manifest.droppedAudioBuffers,
-                    droppedCamera: manifest.droppedCameraFrames,
-                    idleVideo: manifest.idleVideoFrames, pauseCount: 0)
-                let selection = RecordingSetupSelection(
-                    prefs: snapshot.recording, target: .display(index: 0, name: nil))
-                await deliverRecording(finished, selection: selection)
-            } catch {
-                guard let studioDocuments else {
-                    continue
-                }
-                if await studioDocuments.openBundle(
-                    bundleURL, filename: bundleURL.deletingPathExtension().lastPathComponent)
-                {
-                    try? FileManager.default.removeItem(at: bundleURL)
-                }
+            await recoverOneRecording(
+                bundleURL: bundleURL, paths: paths, snapshot: snapshot, studioDocuments: studioDocuments)
+        }
+    }
+
+    private func recoverOneRecording(
+        bundleURL: URL,
+        paths: OCPaths,
+        snapshot: OCSettingsSnapshot,
+        studioDocuments: StudioDocumentController?
+    ) async {
+        do {
+            let manifest = try SourceBundleReader.loadManifest(bundleURL: bundleURL)
+            let decisions = FlattenedDecisions(
+                cursor: snapshot.recording.cursorMode,
+                clicks: snapshot.recording.clickEnabled ? snapshot.recording.clickStyle : nil,
+                keysVisible: snapshot.recording.keyDisplayEnabled,
+                keysShortcutsOnly: snapshot.recording.keyDisplayMode == .modifiersOnly,
+                keyTheme: snapshot.recording.keyDisplayTheme,
+                camera: manifest.hasCameraTrack ? CameraEditDecision() : nil)
+            let stagedOutput = paths.recordingsTemp.appendingPathComponent(
+                "\(UUID().uuidString).flattened.mp4")
+            try await FlattenedExporter.export(
+                bundleURL: bundleURL, decisions: decisions, outputURL: stagedOutput)
+            var info = try await MovieProbe.probe(url: stagedOutput)
+            info.hasMicAudio = manifest.hasMicTrack
+            info.hasSystemAudio = manifest.hasSystemTrack
+            info.hasCameraTrack = manifest.hasCameraTrack
+            let retain = snapshot.recording.retainEditableSources && snapshot.historyRetention != .off
+            let committedBundle: URL?
+            if retain {
+                committedBundle = try await RecordingReconciler.commitRecoveredBundle(
+                    at: bundleURL, retainedRoot: paths.sources)
+            } else {
+                try? FileManager.default.removeItem(at: bundleURL)
+                committedBundle = nil
+            }
+            let finished = FinishedRecording(
+                bundleURL: committedBundle, flattenedStagedURL: stagedOutput, info: info,
+                flavor: .mp4, duration: manifest.outputDuration,
+                droppedVideo: manifest.droppedVideoFrames,
+                droppedAudio: manifest.droppedAudioBuffers,
+                droppedCamera: manifest.droppedCameraFrames,
+                idleVideo: manifest.idleVideoFrames, pauseCount: 0)
+            let selection = RecordingSetupSelection(
+                prefs: snapshot.recording, target: .display(index: 0, name: nil))
+            await deliverRecording(finished, selection: selection)
+        } catch {
+            guard let studioDocuments else {
+                return
+            }
+            if await studioDocuments.openBundle(
+                bundleURL, filename: bundleURL.deletingPathExtension().lastPathComponent)
+            {
+                try? FileManager.default.removeItem(at: bundleURL)
             }
         }
     }

@@ -39,9 +39,9 @@ public enum FrameComparator {
                     let rowOffset = row * width
                     var column = 0
                     while column < width {
-                        let a = Int(prevPtr[rowOffset + column])
-                        let b = Int(nextPtr[rowOffset + column])
-                        sum += a > b ? a - b : b - a
+                        let prevSample = Int(prevPtr[rowOffset + column])
+                        let nextSample = Int(nextPtr[rowOffset + column])
+                        sum += prevSample > nextSample ? prevSample - nextSample : nextSample - prevSample
                         count += 1
                         column += strideX
                     }

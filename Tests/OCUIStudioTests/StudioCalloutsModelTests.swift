@@ -70,8 +70,8 @@ import Testing
         for key in StudioStrings.allKeys {
             let entry = try #require(strings[key] as? [String: Any], "Missing catalog entry for \(key)")
             let locs = try #require(entry["localizations"] as? [String: Any])
-            let en = try #require(locs["en"] as? [String: Any])
-            let unit = try #require(en["stringUnit"] as? [String: Any])
+            let english = try #require(locs["en"] as? [String: Any])
+            let unit = try #require(english["stringUnit"] as? [String: Any])
             let value = try #require(unit["value"] as? String)
             #expect(!value.isEmpty, "Empty English value for \(key)")
         }
@@ -80,20 +80,20 @@ import Testing
     @Test func calloutLanePackerSeparatesOverlapsAndReusesRows() {
         #expect(StudioTimelineView.packCalloutLanes([]).rowCount == 0)
 
-        let a = StudioCallout(kind: .box, startTime: 0.9, endTime: 4.0)
-        let b = StudioCallout(kind: .arrow, startTime: 0.9, endTime: 4.0)
-        let c = StudioCallout(kind: .text, startTime: 0.9, endTime: 4.0, text: "Top story")
-        let d = StudioCallout(kind: .text, startTime: 4.8, endTime: 7.8, text: "2x")
-        let e = StudioCallout(kind: .arrow, startTime: 9.8, endTime: 13.6)
-        let f = StudioCallout(kind: .text, startTime: 9.8, endTime: 13.6, text: "Show HN")
+        let box = StudioCallout(kind: .box, startTime: 0.9, endTime: 4.0)
+        let arrow = StudioCallout(kind: .arrow, startTime: 0.9, endTime: 4.0)
+        let story = StudioCallout(kind: .text, startTime: 0.9, endTime: 4.0, text: "Top story")
+        let later = StudioCallout(kind: .text, startTime: 4.8, endTime: 7.8, text: "2x")
+        let showArrow = StudioCallout(kind: .arrow, startTime: 9.8, endTime: 13.6)
+        let showText = StudioCallout(kind: .text, startTime: 9.8, endTime: 13.6, text: "Show HN")
 
-        let packed = StudioTimelineView.packCalloutLanes([a, b, c, d, e, f])
+        let packed = StudioTimelineView.packCalloutLanes([box, arrow, story, later, showArrow, showText])
         #expect(packed.rowCount == 3)
         // The three concurrent callouts at 0.9–4.0 occupy three distinct rows.
-        #expect(Set([packed.lanes[a.id], packed.lanes[b.id], packed.lanes[c.id]]).count == 3)
+        #expect(Set([packed.lanes[box.id], packed.lanes[arrow.id], packed.lanes[story.id]]).count == 3)
         // Non-overlapping callout reuses row 0.
-        #expect(packed.lanes[d.id] == 0)
+        #expect(packed.lanes[later.id] == 0)
         // Two concurrent Show HN callouts occupy rows 0 and 1.
-        #expect(Set([packed.lanes[e.id], packed.lanes[f.id]]).count == 2)
+        #expect(Set([packed.lanes[showArrow.id], packed.lanes[showText.id]]).count == 2)
     }
 }

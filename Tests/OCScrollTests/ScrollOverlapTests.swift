@@ -163,13 +163,13 @@ import Testing
         let page = try #require(
             ScrollFixtures.pixelImage(width: 420, height: 1600) { column, row in
                 let band = row / 32
-                let r = UInt8((band * 73 + 31) % 211)
-                let g = UInt8((band * 97 + 47) % 211)
-                let b = UInt8((band * 131 + 19) % 211)
+                let red = UInt8((band * 73 + 31) % 211)
+                let green = UInt8((band * 97 + 47) % 211)
+                let blue = UInt8((band * 131 + 19) % 211)
                 let labelBand = (row % 32) >= 10 && (row % 32) <= 20
                 let labelX = 20 + (band * 17) % 160
                 let inLabel = labelBand && column >= labelX && column < labelX + 56
-                let luma = inLabel ? UInt8(250) : UInt8((Int(r) + Int(g) + Int(b)) / 3)
+                let luma = inLabel ? UInt8(250) : UInt8((Int(red) + Int(green) + Int(blue)) / 3)
                 return FixturePixel(gray: luma)
             })
         let previous = try #require(

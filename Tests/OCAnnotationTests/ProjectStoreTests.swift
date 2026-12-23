@@ -353,7 +353,7 @@ private struct SplitMix64 {
         let url = directory.appendingPathComponent("gc.ocproj", isDirectory: true)
         let base = try #require(SyntheticCaptureImage.solid(width: 64, height: 64, red: 0.1, green: 0.1, blue: 0.1))
         let sticker = try #require(SyntheticCaptureImage.solid(width: 12, height: 12, red: 1, green: 0, blue: 0))
-        let bg = try #require(SyntheticCaptureImage.solid(width: 32, height: 32, red: 0, green: 0, blue: 1))
+        let background = try #require(SyntheticCaptureImage.solid(width: 32, height: 32, red: 0, green: 0, blue: 1))
         let orphan = try #require(SyntheticCaptureImage.solid(width: 8, height: 8, red: 0, green: 1, blue: 0))
         let document = AnnotationDocument(
             baseImage: base,
@@ -367,7 +367,7 @@ private struct SplitMix64 {
             background: .styled(BackgroundStyle(fill: .customImage(assetName: "assets/bg.png"), padding: 8)),
             imageAssets: [
                 "assets/sticker.png": sticker,
-                "assets/bg.png": bg,
+                "assets/bg.png": background,
                 "assets/orphan.png": orphan,
             ])
         let project = LoadedProject(
@@ -389,12 +389,12 @@ private struct SplitMix64 {
         defer { removeTemporaryTestDirectory(directory) }
         let url = directory.appendingPathComponent("missing-bg.ocproj", isDirectory: true)
         let base = try #require(SyntheticCaptureImage.solid(width: 32, height: 32, red: 0.2, green: 0.2, blue: 0.2))
-        let bg = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 0, green: 0, blue: 1))
+        let background = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 0, green: 0, blue: 1))
         let project = LoadedProject(
             document: AnnotationDocument(
                 baseImage: base,
                 background: .styled(BackgroundStyle(fill: .customImage(assetName: "assets/bg.png"), padding: 4)),
-                imageAssets: ["assets/bg.png": bg]),
+                imageAssets: ["assets/bg.png": background]),
             envelope: ProjectEnvelope(kind: .annotation, appVersion: "0.0-test", payload: [:]),
             compatibility: .compatible)
         _ = try ProjectStore.save(project, to: url, appVersion: "0.0-test")

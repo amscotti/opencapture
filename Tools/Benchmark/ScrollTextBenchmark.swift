@@ -77,17 +77,17 @@ enum ScrollTextBenchmarkMeasure {
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         for row in 0..<height {
             let band = row / 32
-            let r = UInt8((band * 73 + 31) % 211)
-            let g = UInt8((band * 97 + 47) % 211)
-            let b = UInt8((band * 131 + 19) % 211)
+            let red = UInt8((band * 73 + 31) % 211)
+            let green = UInt8((band * 97 + 47) % 211)
+            let blue = UInt8((band * 131 + 19) % 211)
             let labelBand = (row % 32) >= 10 && (row % 32) <= 20
             let labelX = 20 + (band * 17) % 160
             for column in 0..<width {
                 let inLabel = labelBand && column >= labelX && column < labelX + 56
                 let base = (row * width + column) * 4
-                pixels[base] = inLabel ? 250 : r
-                pixels[base + 1] = inLabel ? 250 : g
-                pixels[base + 2] = inLabel ? 250 : b
+                pixels[base] = inLabel ? 250 : red
+                pixels[base + 1] = inLabel ? 250 : green
+                pixels[base + 2] = inLabel ? 250 : blue
                 pixels[base + 3] = 255
             }
         }

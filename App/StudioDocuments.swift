@@ -164,25 +164,8 @@ final class StudioDocumentController {
         model.audioClipProvider = { document, package, time in
             try await Self.renderAudioClip(document: document, packageURL: package, from: time)
         }
-        model.customBackgroundPicker = {
-            let panel = NSOpenPanel()
-            panel.allowsMultipleSelection = false
-            panel.canChooseDirectories = false
-            panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .bmp]
-            guard panel.runModal() == .OK else {
-                return nil
-            }
-            return panel.url
-        }
-        controller.setDestinationPicker {
-            let panel = NSSavePanel()
-            panel.allowedContentTypes = [.mpeg4Movie]
-            panel.nameFieldStringValue = packageURL.deletingPathExtension().lastPathComponent + ".mp4"
-            guard panel.runModal() == .OK, let url = panel.url else {
-                return nil
-            }
-            return url
-        }
+        model.customBackgroundPicker = { Self.pickCustomBackground() }
+        controller.setDestinationPicker { Self.pickExportDestination(packageURL: packageURL) }
         model.exportPreparation = { [weak model] in
             guard let model else {
                 throw OCError(code: .studioRenderFailed, details: ["reason": "closed"])
@@ -224,6 +207,27 @@ final class StudioDocumentController {
             try? FileManager.default.removeItem(at: url)
             throw error
         }
+    }
+
+    private static func pickCustomBackground() -> URL? {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .bmp]
+        guard panel.runModal() == .OK else {
+            return nil
+        }
+        return panel.url
+    }
+
+    private static func pickExportDestination(packageURL: URL) -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.mpeg4Movie]
+        panel.nameFieldStringValue = packageURL.deletingPathExtension().lastPathComponent + ".mp4"
+        guard panel.runModal() == .OK, let url = panel.url else {
+            return nil
+        }
+        return url
     }
 
     private func uniquePackageURL(basename: String) -> URL {

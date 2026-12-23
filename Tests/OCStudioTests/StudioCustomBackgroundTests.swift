@@ -38,8 +38,8 @@ import Testing
         defer { removeTemporaryTestDirectory(directory) }
         let package = directory.appendingPathComponent("custom-bg.ocproj", isDirectory: true)
         var document = try Self.makeMinimalProject(at: package)
-        let bg = try #require(SyntheticCaptureImage.solid(width: 48, height: 48, red: 0, green: 0, blue: 1))
-        let bgPNG = try GuardedImageLoader.normalizeToPNG(bg)
+        let background = try #require(SyntheticCaptureImage.solid(width: 48, height: 48, red: 0, green: 0, blue: 1))
+        let bgPNG = try GuardedImageLoader.normalizeToPNG(background)
         let assetName = "assets/bg-one.png"
         document.background.style = BackgroundStyle(
             fill: .customImage(assetName: assetName), padding: 16, shadowRadius: 0)
@@ -50,12 +50,12 @@ import Testing
         let reopened = try StudioStore.open(packageURL: package)
         let loadedAssets = try reopened.loadBackgroundAssets()
         #expect(loadedAssets[assetName] != nil)
-        let fg = try #require(SyntheticCaptureImage.solid(width: 32, height: 24, red: 1, green: 0, blue: 0))
+        let foreground = try #require(SyntheticCaptureImage.solid(width: 32, height: 24, red: 1, green: 0, blue: 0))
         let inputs = StudioFrameInputs(
             document: reopened.document,
             timelineTime: 0,
             journal: EventJournal(document: EventJournalDocument(events: [])),
-            screenFrame: { _ in fg },
+            screenFrame: { _ in foreground },
             backgroundAssets: loadedAssets)
         let rendered = try #require(StudioRenderGraph.composeSingle(inputs: inputs, sourceTime: 0, timelineTime: 0))
         let corner = try #require(SyntheticCaptureImage.pixel(rendered, pointX: 2, pointY: 2))
@@ -74,8 +74,8 @@ import Testing
         defer { removeTemporaryTestDirectory(directory) }
         let package = directory.appendingPathComponent("bad-bg.ocproj", isDirectory: true)
         var document = try Self.makeMinimalProject(at: package)
-        let bg = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 1, green: 0, blue: 0))
-        let bgPNG = try GuardedImageLoader.normalizeToPNG(bg)
+        let background = try #require(SyntheticCaptureImage.solid(width: 16, height: 16, red: 1, green: 0, blue: 0))
+        let bgPNG = try GuardedImageLoader.normalizeToPNG(background)
         document.background.style = BackgroundStyle(
             fill: .customImage(assetName: "assets/bg.png"), padding: 8, shadowRadius: 0)
         _ = try StudioStore.save(
@@ -113,10 +113,10 @@ import Testing
             cache.layer(contentWidth: 32, contentHeight: 24, style: style, assets: ["assets/same.png": red]))
         let second = try #require(
             cache.layer(contentWidth: 32, contentHeight: 24, style: style, assets: ["assets/same.png": green]))
-        let p1 = try #require(SyntheticCaptureImage.pixel(first.staticCG, pointX: 2, pointY: 2))
-        let p2 = try #require(SyntheticCaptureImage.pixel(second.staticCG, pointX: 2, pointY: 2))
-        #expect(p1.red > 200 && p1.green < 40)
-        #expect(p2.green > 200 && p2.red < 40)
+        let firstPixel = try #require(SyntheticCaptureImage.pixel(first.staticCG, pointX: 2, pointY: 2))
+        let secondPixel = try #require(SyntheticCaptureImage.pixel(second.staticCG, pointX: 2, pointY: 2))
+        #expect(firstPixel.red > 200 && firstPixel.green < 40)
+        #expect(secondPixel.green > 200 && secondPixel.red < 40)
     }
 
     @Test func commitStagedWriteRollsBackAssetsWhenManifestSwapFails() throws {

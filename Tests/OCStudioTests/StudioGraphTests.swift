@@ -196,7 +196,7 @@ import Testing
             document: doc, journal: journal, cameraImage: nil, at: 1)
         let same = StudioRenderGraph.overlaySignature(
             document: doc, journal: journal, cameraImage: nil, at: 1.01)
-        #expect(first == .cursorOnly(x: 10, y: 20, hotspotX: 0, hotspotY: 0))
+        #expect(first == .cursorOnly(posX: 10, posY: 20, hotspotX: 0, hotspotY: 0))
         #expect(first == same)
         _ = journal.append(JournalEvent(kind: .cursor, outputTime: 1.5, x: 30, y: 40))
         let moved = StudioRenderGraph.overlaySignature(

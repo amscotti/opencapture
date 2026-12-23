@@ -91,9 +91,9 @@ import Testing
             _ = try policy.validateWriteURL(
                 existing.path, parameter: "outputPath", allowedExtensions: PathPolicy.imageExtensions, overwrite: false)
         }
-        let ok = try policy.validateWriteURL(
+        let allowedWrite = try policy.validateWriteURL(
             existing.path, parameter: "outputPath", allowedExtensions: PathPolicy.imageExtensions, overwrite: true)
-        #expect(ok.path == existing.standardizedFileURL.resolvingSymlinksInPath().path)
+        #expect(allowedWrite.path == existing.standardizedFileURL.resolvingSymlinksInPath().path)
     }
 
     @Test func enforcesReadOnlyVsWriteRoots() throws {

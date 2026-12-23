@@ -232,12 +232,12 @@ final class ProgressTap: @unchecked Sendable {
 
     @Test func automaticRunCatchesDelayedRedrawDuringAdaptivePoll() async throws {
         let page = try #require(ScrollFixtures.texturedPage(width: Self.width, height: 350))
-        let f0 = try #require(
+        let firstFrame = try #require(
             ScrollFixtures.frame(of: page, offset: 0, length: Self.frameLength, axis: .vertical))
-        let f1 = try #require(
+        let laterFrame = try #require(
             ScrollFixtures.frame(of: page, offset: 150, length: Self.frameLength, axis: .vertical))
         // Two stale grabs after scrollStep before the delayed redraw lands.
-        let served = [f0, f0, f0, f1]
+        let served = [firstFrame, firstFrame, firstFrame, laterFrame]
         let session = ScrollSession(
             configuration: ScrollSession.Configuration(
                 axis: .vertical, limits: Self.fastLimits(), stepPixels: 150),

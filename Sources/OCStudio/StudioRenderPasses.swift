@@ -304,13 +304,13 @@ extension StudioRenderGraph {
             return .empty
         }
         return .cursorOnly(
-            x: cursor.x ?? 0, y: cursor.y ?? 0,
+            posX: cursor.x ?? 0, posY: cursor.y ?? 0,
             hotspotX: cursor.hotspotX ?? 0, hotspotY: cursor.hotspotY ?? 0)
     }
 
     enum OverlaySignature: Equatable {
         case empty
-        case cursorOnly(x: Double, y: Double, hotspotX: Double, hotspotY: Double)
+        case cursorOnly(posX: Double, posY: Double, hotspotX: Double, hotspotY: Double)
     }
 
     /// Uniform average of composited samples (the blur blend).

@@ -133,11 +133,11 @@ import Testing
         // Text pill near center-top should contain dark slate background pixels and bright text pixels.
         var sawDarkPill = false
         var sawBrightGlyph = false
-        for y in 20...40 {
-            for x in 65...135 {
-                let p = try #require(SyntheticCaptureImage.pixel(rendered, pointX: x, pointY: y))
-                if p.red < 80 && p.green < 90 && p.blue < 110 { sawDarkPill = true }
-                if p.red > 220 && p.green > 220 && p.blue > 220 { sawBrightGlyph = true }
+        for pixelY in 20...40 {
+            for pixelX in 65...135 {
+                let pixel = try #require(SyntheticCaptureImage.pixel(rendered, pointX: pixelX, pointY: pixelY))
+                if pixel.red < 80 && pixel.green < 90 && pixel.blue < 110 { sawDarkPill = true }
+                if pixel.red > 220 && pixel.green > 220 && pixel.blue > 220 { sawBrightGlyph = true }
             }
         }
         #expect(sawDarkPill)
