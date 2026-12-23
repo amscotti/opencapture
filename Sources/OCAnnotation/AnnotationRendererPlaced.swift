@@ -37,8 +37,10 @@ extension ObjectDrawer {
         let rect = mapping.rect(text.frame.cgRect)
         context.saveGState()
         if text.style == .marker {
-            // Marker is white bold text: it needs its dark backdrop.
-            context.setFillColor(CGColor(gray: 0.1, alpha: 1))
+            let luminance = 0.2126 * text.color.red + 0.7152 * text.color.green + 0.0722 * text.color.blue
+            let backdropColor =
+                luminance < 0.35 ? CGColor(gray: 0.96, alpha: 1) : CGColor(gray: 0.1, alpha: 1)
+            context.setFillColor(backdropColor)
             let backdrop = CGPath(
                 roundedRect: rect.insetBy(dx: -8, dy: -4),
                 cornerWidth: 8, cornerHeight: 8, transform: nil)

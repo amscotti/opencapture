@@ -246,7 +246,12 @@ public enum CalloutDrawing {
         let fontSize = CGFloat(max(item.fontSize, 8))
         let font = CTFontCreateWithName("HelveticaNeue-Medium" as CFString, fontSize, nil)
         let maxTextWidth = max(frameSize.width * 0.72, fontSize * 4)
-        let textColor = CalloutRGBA(red: 1, green: 1, blue: 1, alpha: 1).cgColor
+        let luminance = 0.2126 * item.color.red + 0.7152 * item.color.green + 0.0722 * item.color.blue
+        let useDarkText = item.backgroundOpacity > 0.35 && luminance > 0.62
+        let textColor =
+            (useDarkText
+            ? CalloutRGBA(red: 0.08, green: 0.08, blue: 0.1, alpha: 1)
+            : CalloutRGBA(red: 1, green: 1, blue: 1, alpha: 1)).cgColor
         let paragraphStyle: CTParagraphStyle = {
             var alignment = CTTextAlignment.center
             return withUnsafePointer(to: &alignment) { ptr in
@@ -293,7 +298,10 @@ public enum CalloutDrawing {
             context.fillPath()
             context.restoreGState()
 
-            context.setStrokeColor(CalloutRGBA(red: 1, green: 1, blue: 1, alpha: 0.22).cgColor)
+            context.setStrokeColor(
+                (useDarkText
+                    ? CalloutRGBA(red: 0, green: 0, blue: 0, alpha: 0.16)
+                    : CalloutRGBA(red: 1, green: 1, blue: 1, alpha: 0.22)).cgColor)
             context.setLineWidth(max(fontSize * 0.055, 1))
             context.addPath(pillPath)
             context.strokePath()
